@@ -527,7 +527,8 @@ Deno.serve(async (request) => {
       for (const call of activeHostCalls || [])
         if (!activeCallsByHostPhone.has(call.host_phone))
           activeCallsByHostPhone.set(call.host_phone, call);
-      const callPresenceThreshold = Date.now() - 60000;
+      const callPresenceThreshold = Date.now() - 300000;
+      const incomingCallThreshold = Date.now() - 60000;
       const today = Date.now() - 86400000;
       return reply({
         items: (profiles || []).map((profile) => {
@@ -547,7 +548,7 @@ Deno.serve(async (request) => {
             Date.parse(callerLastSeenAt) >= callPresenceThreshold;
           const incomingCallFresh =
             activeCall?.status === "ringing" &&
-            Date.parse(activeCall.created_at) >= callPresenceThreshold;
+            Date.parse(activeCall.created_at) >= incomingCallThreshold;
           const profileData = applicationProfile(application?.application_profile);
           const photoReviewId = profileData.photo_review_id;
           const photoPreviewUrl =
@@ -1253,7 +1254,8 @@ Deno.serve(async (request) => {
         callsByPhone.set(call.host_phone, activeCall);
       }
 
-      const onlineThreshold = Date.now() - 60000;
+      const memberOnlineThreshold = Date.now() - 60000;
+      const callPresenceThreshold = Date.now() - 300000;
       return reply({
         items: (profiles || []).map((profile) => {
           const isHost = approvedHosts.has(profile.phone);
@@ -1268,7 +1270,7 @@ Deno.serve(async (request) => {
               const participantLastSeen = lastSeenByPhone.get(phone);
               return (
                 !!participantLastSeen &&
-                Date.parse(participantLastSeen) >= onlineThreshold
+                Date.parse(participantLastSeen) >= callPresenceThreshold
               );
             });
           const counterpartPhone =
@@ -1286,7 +1288,7 @@ Deno.serve(async (request) => {
               ? hostPresenceByPhone.get(profile.phone)?.accepting_calls === true &&
                 (!accountStatus || accountStatus === "active")
               : !!lastSeenAt &&
-                Date.parse(lastSeenAt) >= onlineThreshold &&
+                Date.parse(lastSeenAt) >= memberOnlineThreshold &&
                 (!accountStatus || accountStatus === "active"),
             is_in_call: callPresenceFresh,
             call_status_unconfirmed: !!activeCall && !callPresenceFresh,
