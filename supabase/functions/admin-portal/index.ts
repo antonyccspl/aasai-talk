@@ -7,8 +7,8 @@ const headers = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 const defaultPages: Record<string, string[]> = {
-  super_admin: ["Overview", "Performance", "Hosts", "Payouts", "Payments", "Users", "Account deletions", "Reports", "Support", "Coin packs", "Admin access", "Audit log"],
-  finance_admin: ["Overview", "Payouts", "Payments", "Coin packs"],
+  super_admin: ["Overview", "Performance", "Call history", "Hosts", "Payouts", "Payments", "Users", "Account deletions", "Reports", "Support", "Coin packs", "Admin access", "Audit log"],
+  finance_admin: ["Overview", "Call history", "Payouts", "Payments", "Coin packs"],
   moderator: ["Overview", "Hosts", "Users", "Reports", "Support"],
   support: ["Overview", "Users", "Account deletions", "Support"],
 };
@@ -456,15 +456,45 @@ Deno.serve(async (request) => {
         phones.length?admin.from("phone_host_payout_accounts").select("host_phone,account_holder_name,payout_method,account_number,ifsc_code,upi_id,status,verification_note,verified_at,updated_at").in("host_phone",phones):Promise.resolve({data:[],error:null}),
         phones.length?admin.from("phone_host_compliance").select("host_phone,pan_last4,aadhaar_last4,pan_verified,aadhaar_verified,verified_at,updated_at").in("host_phone",phones):Promise.resolve({data:[],error:null}),
       ]); if(accountError||complianceError) throw accountError||complianceError;
-      const { data: presence, error: presenceError } = await (
+      const [
+        { data: presence, error: presenceError },
+        { data: activeHostCalls, error: activeHostCallsError },
+        { data: hostAccountStatuses, error: hostAccountStatusesError },
+      ] = await Promise.all([
         phones.length
           ? admin
             .from("phone_host_presence")
             .select("host_phone,last_seen_at,accepting_calls,accepting_audio_calls,accepting_video_calls")
             .in("host_phone", phones)
-          : Promise.resolve({ data: [], error: null })
-      );
-      if (presenceError) throw presenceError;
+          : Promise.resolve({ data: [], error: null }),
+        phones.length
+          ? admin
+            .from("call_sessions")
+            .select("id,host_phone,caller_phone,call_type,status,connected_at,created_at")
+            .in("host_phone", phones)
+            .in("status", ["ringing", "connected"])
+            .order("created_at", { ascending: false })
+          : Promise.resolve({ data: [], error: null }),
+        phones.length
+          ? admin
+            .from("phone_user_admin_status")
+            .select("phone,status")
+            .in("phone", phones)
+          : Promise.resolve({ data: [], error: null }),
+      ]);
+      if (presenceError || activeHostCallsError || hostAccountStatusesError)
+        throw presenceError || activeHostCallsError || hostAccountStatusesError;
+      const callerPhones = [
+        ...new Set((activeHostCalls || []).map((call) => call.caller_phone)),
+      ];
+      const { data: callersPresence, error: callersPresenceError } =
+        callerPhones.length
+          ? await admin
+            .from("phone_user_presence")
+            .select("phone,last_seen_at")
+            .in("phone", callerPhones)
+          : { data: [], error: null };
+      if (callersPresenceError) throw callersPresenceError;
 
       const applicationsByPhone = new Map(
         (applications || []).map((application) => [application.phone, application]),
@@ -481,12 +511,43 @@ Deno.serve(async (request) => {
       const presenceByPhone = new Map(
         (presence || []).map((record) => [record.host_phone, record]),
       );
+      const hostAccountStatusesByPhone = new Map(
+        (hostAccountStatuses || []).map((record) => [
+          record.phone,
+          record.status,
+        ]),
+      );
+      const callersPresenceByPhone = new Map(
+        (callersPresence || []).map((record) => [
+          record.phone,
+          record.last_seen_at,
+        ]),
+      );
+      const activeCallsByHostPhone = new Map();
+      for (const call of activeHostCalls || [])
+        if (!activeCallsByHostPhone.has(call.host_phone))
+          activeCallsByHostPhone.set(call.host_phone, call);
+      const callPresenceThreshold = Date.now() - 60000;
       const today = Date.now() - 86400000;
       return reply({
         items: (profiles || []).map((profile) => {
           const application = applicationsByPhone.get(profile.phone);
           const hostPresence = presenceByPhone.get(profile.phone);
           const lastSeenAt = hostPresence?.last_seen_at || null;
+          const activeCall = activeCallsByHostPhone.get(profile.phone);
+          const accountStatus = hostAccountStatusesByPhone.get(profile.phone);
+          const callerLastSeenAt = activeCall
+            ? callersPresenceByPhone.get(activeCall.caller_phone) || null
+            : null;
+          const callPresenceFresh =
+            !!activeCall &&
+            !!lastSeenAt &&
+            Date.parse(lastSeenAt) >= callPresenceThreshold &&
+            !!callerLastSeenAt &&
+            Date.parse(callerLastSeenAt) >= callPresenceThreshold;
+          const incomingCallFresh =
+            activeCall?.status === "ringing" &&
+            Date.parse(activeCall.created_at) >= callPresenceThreshold;
           const profileData = applicationProfile(application?.application_profile);
           const photoReviewId = profileData.photo_review_id;
           const photoPreviewUrl =
@@ -515,7 +576,16 @@ Deno.serve(async (request) => {
             accepting_video_calls: hostPresence?.accepting_video_calls ?? true,
             is_online:
               application?.status === "approved" &&
-              hostPresence?.accepting_calls === true,
+              hostPresence?.accepting_calls === true &&
+              (!accountStatus || accountStatus === "active"),
+            is_in_call: activeCall?.status === "connected" && callPresenceFresh,
+            call_status_unconfirmed:
+              activeCall?.status === "connected" && !callPresenceFresh,
+            incoming_call: incomingCallFresh,
+            active_call_type: activeCall?.call_type || null,
+            active_call_started_at:
+              activeCall?.connected_at || activeCall?.created_at || null,
+            active_call_counterpart_last_seen_at: callerLastSeenAt,
           };
         }),
       });
@@ -836,7 +906,7 @@ Deno.serve(async (request) => {
       const capturedPayments=(payments||[]).filter((payment)=>payment.status==="captured"); const failedPayments=(payments||[]).filter((payment)=>payment.status==="failed");
       const pendingPayouts=(payouts||[]).filter((payout)=>["pending","in_review","processing"].includes(String(payout.status))); const completedPayouts=(payouts||[]).filter((payout)=>payout.status==="completed"); const rejectedPayouts=(payouts||[]).filter((payout)=>["rejected","failed"].includes(String(payout.status))); const openReports=(reports||[]).filter((report)=>["Open","Under review"].includes(String(report.status))); const resolvedReports=(reports||[]).filter((report)=>report.status==="Resolved");
       const newest = <T extends { created_at:string }>(items:T[]) => [...items].sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))).slice(0,12);
-      return reply({hosts:[...hosts.values()].map(decorate).sort((a,b)=>b.earned_paise-a.earned_paise),users:[...users.values()].map(decorate).sort((a,b)=>b.spent_coins-a.spent_coins),payments:newest(payments||[]),payouts:newest(payouts||[]),reports:newest(reports||[]),summary:{calls_total:(calls||[]).length,calls_completed:completedCalls,call_seconds:totalSeconds,average_call_seconds:completedCalls?totalSeconds/completedCalls:0,audio_calls:audioCalls,video_calls:videoCalls,active_hosts:hosts.size,active_users:users.size,host_earnings_paise:[...hosts.values()].reduce((total,host)=>total+host.earned_paise,0),user_spent_coins:[...users.values()].reduce((total,user)=>total+user.spent_coins,0),payments_captured:capturedPayments.length,payments_failed:failedPayments.length,payment_revenue_paise:capturedPayments.reduce((total,payment)=>total+Number(payment.amount_paise||0),0),payouts_pending:pendingPayouts.length,payouts_pending_paise:pendingPayouts.reduce((total,payout)=>total+Number(payout.amount_paise||0),0),payouts_completed:completedPayouts.length,payouts_completed_paise:completedPayouts.reduce((total,payout)=>total+Number(payout.amount_paise||0),0),payouts_rejected:rejectedPayouts.length,reports_open:openReports.length,reports_resolved:resolvedReports.length},range:{all_time:body.all_time===true,start:start||null,end:end||null,days}});
+      return reply({hosts:[...hosts.values()].map(decorate).sort((a,b)=>b.earned_paise-a.earned_paise),users:[...users.values()].map(decorate).sort((a,b)=>b.spent_coins-a.spent_coins),payments:newest(payments||[]).map((payment)=>({...payment,profile:byPhone.get(payment.phone)||null})),payouts:newest(payouts||[]),reports:newest(reports||[]),summary:{calls_total:(calls||[]).length,calls_completed:completedCalls,call_seconds:totalSeconds,average_call_seconds:completedCalls?totalSeconds/completedCalls:0,audio_calls:audioCalls,video_calls:videoCalls,active_hosts:hosts.size,active_users:users.size,host_earnings_paise:[...hosts.values()].reduce((total,host)=>total+host.earned_paise,0),user_spent_coins:[...users.values()].reduce((total,user)=>total+user.spent_coins,0),payments_captured:capturedPayments.length,payments_failed:failedPayments.length,payment_revenue_paise:capturedPayments.reduce((total,payment)=>total+Number(payment.amount_paise||0),0),payouts_pending:pendingPayouts.length,payouts_pending_paise:pendingPayouts.reduce((total,payout)=>total+Number(payout.amount_paise||0),0),payouts_completed:completedPayouts.length,payouts_completed_paise:completedPayouts.reduce((total,payout)=>total+Number(payout.amount_paise||0),0),payouts_rejected:rejectedPayouts.length,reports_open:openReports.length,reports_resolved:resolvedReports.length},range:{all_time:body.all_time===true,start:start||null,end:end||null,days}});
     }
     if (action === "admin_search") {
       const query = typeof body.query === "string" ? body.query.trim() : "";
@@ -1047,6 +1117,35 @@ Deno.serve(async (request) => {
       const { error } = await admin.rpc("review_phone_host_withdrawal", { input_withdrawal_id:id, input_status:status, input_payout_reference:reference||null, input_review_note:note||null }); if(error) throw error; await admin.from("admin_audit_logs").insert({admin_user_id:user.id,action:"payout_reviewed",entity_type:"withdrawal",entity_id:id,after_state:{status,reference:reference||null,note:note||null}}); return reply({ok:true});
     }
     if (action === "list_payments") { requireRole(role,["super_admin","finance_admin"]); requirePage(pages,"Payments"); const {data,error}=await admin.from("phone_payment_orders").select("id,phone,coins,amount_paise,currency,provider_order_id,provider_payment_id,status,created_at,captured_at,credited_at").order("created_at",{ascending:false}).limit(150); if(error)throw error; const phones=(data||[]).map((item)=>item.phone); const {data:profiles,error:profileError}=phones.length?await admin.from("phone_profiles").select("phone,display_name,username,gender,date_of_birth,city,bio,languages,interests,avatar_url,created_at,updated_at").in("phone",phones):{data:[],error:null}; if(profileError)throw profileError; const byPhone=new Map((profiles||[]).map((profile)=>[profile.phone,profile])); return reply({items:(data||[]).map((item)=>({...item,profile:byPhone.get(item.phone)}))}); }
+    if (action === "list_call_history") {
+      requireRole(role, ["super_admin", "finance_admin"]);
+      requirePage(pages, "Call history");
+      const limit = body.limit === undefined ? 100 : body.limit;
+      const beforeCreatedAt = body.before_created_at;
+      const beforeId = body.before_id;
+      const hasCursor =
+        beforeCreatedAt !== undefined || beforeId !== undefined;
+      if (
+        typeof limit !== "number" ||
+        !Number.isInteger(limit) ||
+        limit < 1 ||
+        limit > 100 ||
+        (hasCursor &&
+          (typeof beforeCreatedAt !== "string" ||
+            !Number.isFinite(Date.parse(beforeCreatedAt)) ||
+            typeof beforeId !== "string" ||
+            !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(beforeId)))
+      ) throw new Error("Invalid call history page.");
+      const { data, error } = await admin.rpc("admin_phone_call_history", {
+        input_limit: limit,
+        input_before_created_at: hasCursor ? beforeCreatedAt : null,
+        input_before_id: hasCursor ? beforeId : null,
+      });
+      if (error) throw error;
+      if (!data || typeof data !== "object" || Array.isArray(data))
+        throw new Error("Call history returned an invalid response.");
+      return reply(data as Record<string, unknown>);
+    }
     if (action === "reconcile_payment") { requireRole(role,["super_admin","finance_admin"]); requirePage(pages,"Payments"); const id=typeof body.id==="string"?body.id:""; if(!id)throw new Error("Choose a payment order."); const {data:before,error:beforeError}=await admin.from("phone_payment_orders").select("status,credited_at,provider_payment_id").eq("id",id).maybeSingle(); if(beforeError||!before)throw beforeError||new Error("Payment order not found."); if(before.status!=="captured")throw new Error("Only a captured payment can be reconciled."); const {data,error}=await admin.rpc("credit_phone_wallet_payment",{input_payment_order_id:id}); if(error)throw error; await admin.from("admin_audit_logs").insert({admin_user_id:user.id,action:"payment_reconciled",entity_type:"payment_order",entity_id:id,before_state:before,after_state:data}); return reply({ok:true,result:data}); }
     if (action === "list_users") {
       requireRole(role, ["super_admin", "moderator", "support"]);
@@ -1088,7 +1187,7 @@ Deno.serve(async (request) => {
         phones.length
           ? admin
               .from("phone_host_presence")
-              .select("host_phone,last_seen_at")
+              .select("host_phone,last_seen_at,accepting_calls")
               .in("host_phone", phones)
           : Promise.resolve({ data: [], error: null }),
         phones.length
@@ -1127,19 +1226,28 @@ Deno.serve(async (request) => {
         (userPresence || []).map((record) => [record.phone, record.last_seen_at]),
       );
       const hostPresenceByPhone = new Map(
-        (hostPresence || []).map((record) => [
-          record.host_phone,
-          record.last_seen_at,
-        ]),
+        (hostPresence || []).map((record) => [record.host_phone, record]),
       );
+      const lastSeenByPhone = new Map<string, string | null>(
+        userPresenceByPhone,
+      );
+      for (const record of hostPresence || [])
+        lastSeenByPhone.set(record.host_phone, record.last_seen_at);
       const callsByPhone = new Map<
         string,
-        { call_type: string; connected_at: string | null }
+        {
+          call_type: string;
+          connected_at: string | null;
+          caller_phone: string;
+          host_phone: string;
+        }
       >();
       for (const call of [...(callerCalls || []), ...(hostCalls || [])]) {
         const activeCall = {
           call_type: call.call_type,
           connected_at: call.connected_at,
+          caller_phone: call.caller_phone,
+          host_phone: call.host_phone,
         };
         callsByPhone.set(call.caller_phone, activeCall);
         callsByPhone.set(call.host_phone, activeCall);
@@ -1150,10 +1258,23 @@ Deno.serve(async (request) => {
         items: (profiles || []).map((profile) => {
           const isHost = approvedHosts.has(profile.phone);
           const lastSeenAt = isHost
-            ? hostPresenceByPhone.get(profile.phone) || null
+            ? hostPresenceByPhone.get(profile.phone)?.last_seen_at || null
             : userPresenceByPhone.get(profile.phone) || null;
           const accountStatus = statusesByPhone.get(profile.phone)?.status;
           const activeCall = callsByPhone.get(profile.phone);
+          const callPresenceFresh =
+            !!activeCall &&
+            [activeCall.caller_phone, activeCall.host_phone].every((phone) => {
+              const participantLastSeen = lastSeenByPhone.get(phone);
+              return (
+                !!participantLastSeen &&
+                Date.parse(participantLastSeen) >= onlineThreshold
+              );
+            });
+          const counterpartPhone =
+            activeCall?.caller_phone === profile.phone
+              ? activeCall.host_phone
+              : activeCall?.caller_phone;
           return {
             ...profile,
             account_status: accountStatus || "active",
@@ -1161,13 +1282,19 @@ Deno.serve(async (request) => {
               statusesByPhone.get(profile.phone)?.updated_at || null,
             is_host: isHost,
             last_seen_at: lastSeenAt,
-            is_online:
-              !!lastSeenAt &&
-              Date.parse(lastSeenAt) >= onlineThreshold &&
-              (!accountStatus || accountStatus === "active"),
-            is_in_call: Boolean(activeCall),
+            is_online: isHost
+              ? hostPresenceByPhone.get(profile.phone)?.accepting_calls === true &&
+                (!accountStatus || accountStatus === "active")
+              : !!lastSeenAt &&
+                Date.parse(lastSeenAt) >= onlineThreshold &&
+                (!accountStatus || accountStatus === "active"),
+            is_in_call: callPresenceFresh,
+            call_status_unconfirmed: !!activeCall && !callPresenceFresh,
             active_call_type: activeCall?.call_type || null,
             active_call_started_at: activeCall?.connected_at || null,
+            active_call_counterpart_last_seen_at: counterpartPhone
+              ? lastSeenByPhone.get(counterpartPhone) || null
+              : null,
           };
         }),
       });
