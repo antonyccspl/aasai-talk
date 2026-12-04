@@ -100,7 +100,8 @@ as $$
   from (
     select recharge.id,
       case when recharge.source = 'gateway' then 'Coin purchase' else 'Coin recharge' end::text as title,
-      recharge.coin_delta, 'Recharges'::text, 'Completed'::text, recharge.created_at
+      recharge.coin_delta, 'Recharges'::text as category,
+      'Completed'::text as status, recharge.created_at
     from public.phone_wallet_recharge_ledger recharge
     where recharge.phone = input_phone
     union all

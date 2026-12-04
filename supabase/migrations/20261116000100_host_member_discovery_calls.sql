@@ -692,7 +692,7 @@ set content = coalesce((
           item.value,
           '{description}',
           to_jsonb(
-            'While you use the app, we refresh a recent-activity timestamp to show your online status to authorised operations staff and approved Hosts. Approved Hosts can also see your available coin balance while you are online so they can check whether a call is affordable. We keep only the latest timestamp, not an activity history, and treat you as offline after about a minute without an update.'
+            'While you use the app, we refresh a recent-activity timestamp to show your online status to authorised operations staff and approved Hosts. Approved Hosts can also see your available coin balance while you are online so they can check whether a call is affordable. We keep only the latest timestamp, not an activity history, and treat you as offline after about a minute without an update.'::text
           ),
           true
         )
