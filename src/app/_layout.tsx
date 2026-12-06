@@ -1,4 +1,7 @@
-import { endAndroidCallUi } from "@/data/android-incoming-calls";
+import {
+  endAndroidCallUi,
+  subscribeToAndroidCallActions,
+} from "@/data/android-incoming-calls";
 import { AuthProvider, useAuth } from "@/data/auth";
 import {
   chargePhoneCallMinute,
@@ -13,7 +16,11 @@ import {
   sendPresenceHeartbeat,
   acknowledgeIncomingCall,
 } from "@/data/host-presence";
-import { sendPushEvent } from "@/data/push-notifications";
+import {
+  fetchAndroidIncomingCallDetails,
+  sendPushEvent,
+  startAndroidPushListener,
+} from "@/data/push-notifications";
 import { SampleWorkspaceProvider } from "@/data/sample-workspace";
 import { fetchPhoneWalletBalance } from "@/data/wallet";
 import { LanguageProvider } from "@/ui/language";
@@ -426,6 +433,21 @@ function AppNavigator() {
     };
   }, [authenticated, loading]);
   useEffect(() => {
+    if (Platform.OS !== "android" || loading || !authenticated) return;
+    let active = true;
+    const Pushy = require("pushy-react-native") as typeof import("pushy-react-native");
+    void Pushy.default.isRegistered()
+      .then((registered) => {
+        if (active && registered) startAndroidPushListener();
+      })
+      .catch((error: unknown) => {
+        console.warn("Unable to check Android call-alert registration:", error);
+      });
+    return () => {
+      active = false;
+    };
+  }, [authenticated, loading]);
+  useEffect(() => {
     if (loading || !authenticated || !demoPhone) return;
     const acknowledgeVisibleCall = () => {
       const visible = Platform.OS === "web" ? document.visibilityState === "visible" : AppState.currentState === "active";
@@ -453,6 +475,7 @@ function AppNavigator() {
       );
       const stopWatching = subscribeToPhoneCallState(call.id, demoPhone, (state) => {
         if (state.status === "ringing") return;
+        if (state.status !== "connected") endAndroidCallUi(call.id);
         void stopCallSound(soundKey);
         if (incomingSoundKeyRef.current === soundKey)
           incomingSoundKeyRef.current = "";
@@ -474,6 +497,55 @@ function AppNavigator() {
       incomingSoundKeyRef.current = "";
     };
   }, [demoPhone, loading, authenticated, getIdentityToken]);
+  useEffect(() => {
+    if (
+      Platform.OS !== "android" ||
+      loading ||
+      identityLoading ||
+      !authenticated ||
+      !demoPhone
+    )
+      return;
+    let active = true;
+    const handleCallAction = async (action: { action: "answer" | "end"; callId: string }) => {
+      const token = await getIdentityToken();
+      const call = await fetchAndroidIncomingCallDetails(token, action.callId);
+      if (!active) return;
+      if (!call) {
+        endAndroidCallUi(action.callId);
+        return;
+      }
+      incomingSessionRef.current = action.callId;
+      if (incomingSoundKeyRef.current) {
+        void stopCallSound(incomingSoundKeyRef.current);
+        incomingSoundKeyRef.current = "";
+      }
+      stopIncomingStatusRef.current?.();
+      stopIncomingStatusRef.current = null;
+      const callerId = `phone_${call.callerPhone.replace(/^\+/, "")}`;
+      const actionParams = action.action === "answer"
+        ? "&autoAnswer=true"
+        : "&autoReject=true";
+      router.replace(
+        `/calls/incoming/${callerId}?type=${call.callType}&session=${action.callId}&name=${encodeURIComponent(call.callerName)}${actionParams}` as never,
+      );
+    };
+    const unsubscribe = subscribeToAndroidCallActions((action) => {
+      void handleCallAction(action).catch((error: unknown) => {
+        console.error("Unable to open the Android incoming call:", error);
+      });
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [
+    authenticated,
+    demoPhone,
+    getIdentityToken,
+    identityLoading,
+    loading,
+  ]);
   if (authenticated && identityLoading) {
     return (
       <View

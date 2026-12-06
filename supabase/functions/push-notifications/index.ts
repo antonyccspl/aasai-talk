@@ -8,7 +8,8 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-type PushEvent = "incoming_call" | "message" | "wallet";
+type PushEvent = "incoming_call" | "call_ended" | "message" | "wallet";
+type PushProvider = "expo" | "pushy";
 type PushPreferences = {
   calls: boolean;
   messages: boolean;
@@ -128,6 +129,35 @@ function phoneUserId(phone: string) {
   return `phone_${phone.replace(/\D/g, "")}`;
 }
 
+function getPushyApiKey() {
+  const apiKey = Deno.env.get("PUSHY_API_KEY") || "";
+  if (!apiKey)
+    throw new Error("Android call alerts are not configured. Add the PUSHY_API_KEY Edge Function secret.");
+  return apiKey;
+}
+
+async function sendPushyNotification(
+  token: string,
+  data: Record<string, string>,
+  ttl: number,
+) {
+  const response = await fetch(
+    `https://api.pushy.me/push?api_key=${encodeURIComponent(getPushyApiKey())}`,
+    {
+      signal: AbortSignal.timeout(8000),
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ to: token, data, time_to_live: ttl }),
+    },
+  );
+  const result = await response.json().catch(() => null);
+  if (!response.ok || result?.success !== true) {
+    console.error("Pushy notification request failed with status:", response.status);
+    return false;
+  }
+  return true;
+}
+
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS")
     return new Response("ok", { headers: corsHeaders });
@@ -158,6 +188,42 @@ Deno.serve(async (request) => {
       return Response.json({ received: data.status === "connected" || (data.status === "ringing" && Boolean(data.host_received_at)) }, {
         headers: { ...corsHeaders, "Cache-Control": "no-store" },
       });
+    }
+
+    if (action === "incoming_call_details") {
+      const sessionId = typeof body.session_id === "string" ? body.session_id : "";
+      if (!/^[0-9a-f-]{36}$/i.test(sessionId))
+        return Response.json({ error: "Invalid incoming call." }, { status: 400, headers: corsHeaders });
+      const { data: call, error } = await admin.from("call_sessions")
+        .select("id,caller_phone,host_phone,initiator_phone,call_type,status,created_at")
+        .eq("id", sessionId).maybeSingle();
+      if (error) throw error;
+      if (!call)
+        return Response.json({ active: false }, { headers: { ...corsHeaders, "Cache-Control": "no-store" } });
+      const recipientPhone = call.initiator_phone === call.caller_phone
+        ? call.host_phone
+        : call.caller_phone;
+      if (recipientPhone !== identity.phone)
+        return Response.json({ error: "Incoming call is not authorized." }, { status: 403, headers: corsHeaders });
+      if (call.status !== "ringing" || Date.parse(call.created_at) <= Date.now() - 60000)
+        return Response.json({ active: false }, { headers: { ...corsHeaders, "Cache-Control": "no-store" } });
+      const callerPhone = identity.phone === call.host_phone
+        ? call.caller_phone
+        : call.host_phone;
+      const { data: caller, error: callerError } = await admin.from("phone_profiles")
+        .select("display_name,username").eq("phone", callerPhone).maybeSingle();
+      if (callerError) throw callerError;
+      const callerName = typeof caller?.display_name === "string" && caller.display_name.trim()
+        ? caller.display_name.trim()
+        : typeof caller?.username === "string" && caller.username
+          ? `@${caller.username}`
+          : "Aasai Talk member";
+      return Response.json({
+        active: true,
+        caller_phone: callerPhone,
+        caller_name: callerName,
+        call_type: call.call_type,
+      }, { headers: { ...corsHeaders, "Cache-Control": "no-store" } });
     }
 
     if (action === "web_vapid_key") {
@@ -261,13 +327,54 @@ Deno.serve(async (request) => {
       return Response.json({ sent: true }, { headers: corsHeaders });
     }
 
+    if (action === "test_pushy") {
+      if (!Deno.env.get("PUSHY_API_KEY"))
+        return Response.json({
+          error: "Android call alerts are not configured. Add the PUSHY_API_KEY Edge Function secret.",
+        }, { status: 503, headers: corsHeaders });
+      const { data: devices, error } = await admin.from("phone_push_tokens")
+        .select("push_token").eq("phone", identity.phone)
+        .eq("provider", "pushy").eq("platform", "android");
+      if (error) throw error;
+      if (!devices?.length)
+        return Response.json({
+          error: "This Android device is not registered for call alerts. Enable call alerts on this device first.",
+        }, { status: 409, headers: corsHeaders });
+      const results = await Promise.allSettled(devices.map((device) =>
+        sendPushyNotification(device.push_token, {
+          type: "test_alert",
+          title: "Aasai Talk test alert",
+          message: "Android call alerts are working on this device.",
+        }, 120)
+      ));
+      const sent = results.filter((result) =>
+        result.status === "fulfilled" && result.value
+      ).length;
+      if (!sent)
+        return Response.json({
+          error: "The Android call-alert test could not be sent. Check the Pushy configuration and try again.",
+        }, { status: 502, headers: corsHeaders });
+      return Response.json({ sent }, { headers: corsHeaders });
+    }
+
     if (action === "register") {
-      const pushToken = typeof body.expo_push_token === "string" ? body.expo_push_token : "";
+      const pushToken = typeof body.push_token === "string"
+        ? body.push_token
+        : typeof body.expo_push_token === "string"
+          ? body.expo_push_token
+          : "";
       const platform = body.platform;
+      const provider: PushProvider | null = body.provider === "pushy"
+        ? "pushy"
+        : body.provider === "expo" || (body.provider === undefined && platform === "ios")
+          ? "expo"
+          : null;
       const requestedPreferences = parsePreferences(body.preferences);
-      if (platform === "android")
-        return Response.json({ error: "Android remote push notifications are disabled." }, { status: 410, headers: corsHeaders });
-      if (!/^Expo(nent)?PushToken\[[A-Za-z0-9_-]+\]$/.test(pushToken) || platform !== "ios")
+      const validExpo = provider === "expo" && platform === "ios"
+        && /^Expo(nent)?PushToken\[[A-Za-z0-9_-]+\]$/.test(pushToken);
+      const validPushy = provider === "pushy" && platform === "android"
+        && /^[A-Za-z0-9._~+/=-]{16,512}$/.test(pushToken);
+      if (!provider || (!validExpo && !validPushy))
         return Response.json({ error: "Invalid push device." }, { status: 400, headers: corsHeaders });
       const { error: identityError } = await admin.rpc("open_phone_identity", { input_phone: identity.phone });
       if (identityError) throw identityError;
@@ -291,22 +398,38 @@ Deno.serve(async (request) => {
         .select("calls_enabled,messages_enabled,wallet_enabled,announcements_enabled")
         .eq("phone", identity.phone).maybeSingle());
       const { error } = await admin.from("phone_push_tokens").upsert({
-        expo_push_token: pushToken,
+        push_token: pushToken,
+        provider,
         phone: identity.phone,
         platform,
         calls_enabled: preferences.calls,
         messages_enabled: preferences.messages,
         wallet_enabled: preferences.wallet,
         updated_at: new Date().toISOString(),
-      }, { onConflict: "expo_push_token" });
+      }, { onConflict: "provider,push_token" });
       if (error) throw error;
       return Response.json({ registered: true }, { headers: corsHeaders });
     }
 
     if (action === "unregister") {
-      const pushToken = typeof body.expo_push_token === "string" ? body.expo_push_token : "";
+      const pushToken = typeof body.push_token === "string"
+        ? body.push_token
+        : typeof body.expo_push_token === "string"
+          ? body.expo_push_token
+          : "";
+      const provider: PushProvider | null = body.provider === "pushy"
+        ? "pushy"
+        : body.provider === "expo" || body.provider === undefined
+          ? "expo"
+          : null;
+      const validExpo = provider === "expo"
+        && /^Expo(nent)?PushToken\[[A-Za-z0-9_-]+\]$/.test(pushToken);
+      const validPushy = provider === "pushy"
+        && /^[A-Za-z0-9._~+/=-]{16,512}$/.test(pushToken);
+      if (!provider || (!validExpo && !validPushy))
+        return Response.json({ error: "Invalid push device." }, { status: 400, headers: corsHeaders });
       const { error } = await admin.from("phone_push_tokens").delete()
-        .eq("phone", identity.phone).eq("expo_push_token", pushToken);
+        .eq("phone", identity.phone).eq("provider", provider).eq("push_token", pushToken);
       if (error) throw error;
       return Response.json({ unregistered: true }, { headers: corsHeaders });
     }
@@ -339,8 +462,50 @@ Deno.serve(async (request) => {
 
     const event = body.event as PushEvent;
     const eventId = typeof body.event_id === "string" ? body.event_id : "";
-    if (!eventId || !["incoming_call", "message", "wallet"].includes(event))
+    if (!eventId || !["incoming_call", "call_ended", "message", "wallet"].includes(event))
       return Response.json({ error: "Invalid push event." }, { status: 400, headers: corsHeaders });
+
+    if (event === "call_ended") {
+      if (!/^[0-9a-f-]{36}$/i.test(eventId))
+        return Response.json({ error: "Invalid push event." }, { status: 400, headers: corsHeaders });
+      const { data: call, error } = await admin.from("call_sessions")
+        .select("caller_phone,host_phone,status").eq("id", eventId).maybeSingle();
+      if (error) throw error;
+      if (!call || (identity.phone !== call.caller_phone && identity.phone !== call.host_phone))
+        return Response.json({ error: "Call is not authorized." }, { status: 403, headers: corsHeaders });
+      if (call.status === "ringing")
+        return Response.json({ sent: 0 }, { headers: corsHeaders });
+      const recipientPhone = identity.phone === call.caller_phone
+        ? call.host_phone
+        : call.caller_phone;
+      const { data: devices, error: deviceError } = await admin.from("phone_push_tokens")
+        .select("push_token").eq("phone", recipientPhone)
+        .eq("provider", "pushy").eq("platform", "android");
+      if (deviceError) throw deviceError;
+      if (!devices?.length)
+        return Response.json({ sent: 0 }, { headers: corsHeaders });
+      if (!Deno.env.get("PUSHY_API_KEY"))
+        return Response.json({
+          error: "Android call alerts are not configured. Add the PUSHY_API_KEY Edge Function secret.",
+        }, { status: 503, headers: corsHeaders });
+      const results = await Promise.allSettled(devices.map((device) =>
+        sendPushyNotification(device.push_token, {
+          type: "call_ended",
+          eventId,
+        }, 45)
+      ));
+      const sent = results.filter((result) =>
+        result.status === "fulfilled" && result.value
+      ).length;
+      for (const result of results) {
+        if (result.status === "rejected")
+          console.error(
+            "Android call-ended push failed:",
+            result.reason instanceof Error ? result.reason.name : "unknown error",
+          );
+      }
+      return Response.json({ sent }, { headers: { ...corsHeaders, "Cache-Control": "no-store" } });
+    }
 
     let recipientPhone = identity.phone;
     let eventKey = `${event}:${eventId}`;
@@ -494,14 +659,12 @@ Deno.serve(async (request) => {
     }
 
     const { data: devices, error: deviceError } = await admin.from("phone_push_tokens")
-      .select("expo_push_token,platform")
+      .select("push_token,platform,provider")
       .eq("phone", recipientPhone);
     if (deviceError) throw deviceError;
     const eligibleDevices = (devices ?? []).filter((device) =>
-      device.platform === "ios" ||
-      (event === "incoming_call" &&
-        !recipientIsHost &&
-        device.platform === "android"),
+      (device.platform === "ios" && device.provider === "expo") ||
+      (event === "incoming_call" && device.platform === "android" && device.provider === "pushy"),
     );
     let webSubscriptions: Array<{
       endpoint: string;
@@ -518,6 +681,15 @@ Deno.serve(async (request) => {
       if (await waitForVisibleRecipient()) return Response.json({ sent: 0, received: true }, { headers: corsHeaders });
       await markUnreachable();
       return Response.json({ sent: 0 }, { headers: corsHeaders });
+    }
+    if (
+      eligibleDevices.some((device) => device.provider === "pushy")
+      && !Deno.env.get("PUSHY_API_KEY")
+    ) {
+      await markUnreachable();
+      return Response.json({
+        error: "Android call alerts are not configured. Add the PUSHY_API_KEY Edge Function secret.",
+      }, { status: 503, headers: corsHeaders });
     }
 
     // Call retries reuse the notification topic; a reservation is not delivery proof.
@@ -536,13 +708,24 @@ Deno.serve(async (request) => {
     if (reserveError) throw reserveError;
     }
 
-    const nativeResults = eligibleDevices.map(async ({ expo_push_token }) => {
+    const nativeResults = eligibleDevices.map(async ({ push_token, platform, provider }) => {
+      if (provider === "pushy" && platform === "android") {
+        return sendPushyNotification(push_token, {
+          type: "incoming_call",
+          eventId,
+          callType: incomingCallPayload?.callType ?? "",
+          callerName: incomingCallPayload?.callerName ?? "Aasai Talk member",
+          expiresAt: incomingCallPayload?.expiresAt ?? "",
+          title,
+          message,
+        }, ttl);
+      }
       const response = await fetch("https://exp.host/--/api/v2/push/send", {
         signal: AbortSignal.timeout(8000),
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({
-          to: expo_push_token,
+          to: push_token,
           title,
           body: message,
           sound: "default",
@@ -555,7 +738,8 @@ Deno.serve(async (request) => {
       const result = await response.json().catch(() => null);
       if (!response.ok || result?.data?.status !== "ok") {
         if (result?.data?.details?.error === "DeviceNotRegistered")
-          await admin.from("phone_push_tokens").delete().eq("expo_push_token", expo_push_token);
+          await admin.from("phone_push_tokens").delete()
+            .eq("provider", "expo").eq("push_token", push_token);
         return false;
       }
       return true;
@@ -598,6 +782,14 @@ Deno.serve(async (request) => {
       }
     });
     const results = await Promise.allSettled([...nativeResults, ...webResults]);
+    for (const result of results) {
+      if (result.status === "rejected") {
+        console.error(
+          "Push delivery request failed:",
+          result.reason instanceof Error ? result.reason.name : "unknown error",
+        );
+      }
+    }
     const sent = results.filter((result) => result.status === "fulfilled" && result.value).length;
     if (!sent) {
       if (await waitForVisibleRecipient()) return Response.json({ sent: 0, received: true }, { headers: corsHeaders });
