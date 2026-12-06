@@ -19,7 +19,7 @@
       "autoIncrement": true,
       "env": {
         "EXPO_PUBLIC_SUPABASE_URL": "https://udojuuihtsnlcbellrql.supabase.co",
-        "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_6PRkTHtYFTZK0MFyVl5Klw_wyo9ouAT"
+        "EXPO_PUBLIC_LANDING_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_6PRkTHtYFTZK0MFyVl5Klw_wyo9ouAT"
       }
     },
     "production": {
