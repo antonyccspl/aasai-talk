@@ -77,7 +77,7 @@ function DocumentUpload({
     setError("");
     try {
       const result = await DocumentPicker.getDocumentAsync({
-        type: ["image/*", "application/pdf"],
+        type: ["image/jpeg", "image/png", "image/webp", "application/pdf"],
         copyToCacheDirectory: true,
       });
       if (!result.canceled && result.assets[0]) {
@@ -85,8 +85,7 @@ function DocumentUpload({
         const document = await uploadHostVerificationDocument(
           await getIdentityToken(),
           kind,
-          asset.uri,
-          asset.name,
+          asset,
         );
         onChange(document);
       }

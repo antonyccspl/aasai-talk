@@ -1,8 +1,10 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { phoneAuthStatus, verifyPhoneSession } from "../_shared/phone-auth.ts";
+import { hasValidFileSignature } from "../_shared/file-validation.ts";
 
 const corsHeaders = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const allowedTypes = new Set(["application/pdf", "image/jpeg", "image/png", "image/webp"]);
+const maxDocumentSize = 10 * 1024 * 1024;
 
 function errorMessage(error: unknown) {
   if (error instanceof Error && error.message) return error.message;
@@ -17,15 +19,24 @@ Deno.serve(async (request) => {
     const token = (request.headers.get("authorization") || "").match(/^Bearer\s+(.+)$/i)?.[1] || "";
     const identity = await verifyPhoneSession(token);
     const form = await request.formData(); const kind = form.get("kind"); const file = form.get("file");
-    if ((kind !== "aadhaar" && kind !== "pan") || !(file instanceof File) || !allowedTypes.has(file.type) || file.size > 10 * 1024 * 1024)
-      return Response.json({ error: "Upload a JPG, PNG, WEBP, or PDF smaller than 10 MB." }, { status: 400, headers: corsHeaders });
+    if (kind !== "aadhaar" && kind !== "pan")
+      return Response.json({ error: "Choose an Aadhaar or PAN document to upload." }, { status: 400, headers: corsHeaders });
+    if (!(file instanceof File))
+      return Response.json({ error: "The selected document could not be read. Please choose it again." }, { status: 400, headers: corsHeaders });
+    if (file.size > maxDocumentSize)
+      return Response.json({ error: "This document is larger than 10 MB. Choose a smaller file." }, { status: 413, headers: corsHeaders });
+    if (!allowedTypes.has(file.type))
+      return Response.json({ error: "Unsupported file type. Choose a JPG, PNG, WEBP, or PDF." }, { status: 415, headers: corsHeaders });
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (!hasValidFileSignature(bytes, file.type))
+      return Response.json({ error: "The file contents do not match its format. Choose a valid JPG, PNG, WEBP, or PDF." }, { status: 400, headers: corsHeaders });
     const url = Deno.env.get("SUPABASE_URL"); const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || Deno.env.get("SUPABASE_SECRET_KEYS"); if (!url || !key) throw new Error("Document storage is not configured.");
     const admin = createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
     const { data: profile, error: profileError } = await admin.from("phone_profiles").select("gender").eq("phone", identity.phone).maybeSingle();
     if (profileError) throw profileError;
     if (profile?.gender !== "Female") return Response.json({ error: "Complete a Female Aasai Talk profile before uploading Host verification documents." }, { status: 403, headers: corsHeaders });
     const ext = file.type === "application/pdf" ? "pdf" : file.type.split("/")[1]; const path = `${identity.phone.replace(/\D/g, "")}/${kind}-${crypto.randomUUID()}.${ext}`;
-    const { error: uploadError } = await admin.storage.from("host-verification").upload(path, new Uint8Array(await file.arrayBuffer()), { contentType: file.type, upsert: false }); if (uploadError) throw uploadError;
+    const { error: uploadError } = await admin.storage.from("host-verification").upload(path, bytes, { contentType: file.type, upsert: false }); if (uploadError) throw uploadError;
     return Response.json({ path, name: file.name }, { headers: corsHeaders });
   } catch (error) { console.error("Host verification document upload failed:", error); return Response.json({ error: errorMessage(error) }, { status: phoneAuthStatus(error) ?? 500, headers: corsHeaders }); }
 });
