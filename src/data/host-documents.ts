@@ -1,3 +1,4 @@
+import { Platform } from "react-native";
 import { supabasePublishableKey, supabaseUrl } from "./supabase-config";
 
 const maxDocumentSize = 10 * 1024 * 1024;
@@ -44,19 +45,23 @@ export async function uploadHostVerificationDocument(
     throw new Error("This document is larger than 10 MB. Choose a smaller file.");
   }
 
-  let sourceBlob: Blob;
+  // React Native uploads local files directly from their URI; reading them
+  // into a Blob first can drop the MIME type. The server identifies the real
+  // type from the file contents.
+  const nativeUpload = Platform.OS !== "web" && !asset.file;
+  let sourceBlob: Blob | null = null;
   if (asset.file) {
     sourceBlob = asset.file;
-  } else {
+  } else if (!nativeUpload) {
     const response = await fetch(asset.uri);
     if (!response.ok) throw new Error("The selected document could not be read.");
     sourceBlob = await response.blob();
   }
-  if (sourceBlob.size > maxDocumentSize) {
+  if (sourceBlob && sourceBlob.size > maxDocumentSize) {
     throw new Error("This document is larger than 10 MB. Choose a smaller file.");
   }
 
-  const declaredTypes = [asset.mimeType, sourceBlob.type]
+  const declaredTypes = [asset.mimeType, sourceBlob?.type]
     .map(normalizeMimeType)
     .filter((type): type is string => type !== null);
   const contentType = declaredTypes.find((type) => allowedTypes.has(type)) ||
@@ -67,12 +72,16 @@ export async function uploadHostVerificationDocument(
     throw new Error("Unsupported file type. Choose a JPG, PNG, WEBP, or PDF.");
   }
 
-  const blob = sourceBlob.type === contentType
-    ? sourceBlob
-    : new Blob([sourceBlob], { type: contentType });
   const form = new FormData();
   form.append("kind", kind);
-  form.append("file", blob, asset.name);
+  if (nativeUpload || !sourceBlob) {
+    form.append("file", { uri: asset.uri, name: asset.name, type: contentType } as unknown as Blob);
+  } else {
+    const blob = sourceBlob.type === contentType
+      ? sourceBlob
+      : new Blob([sourceBlob], { type: contentType });
+    form.append("file", blob, asset.name);
+  }
   const response = await fetch(`${supabaseUrl}/functions/v1/host-documents`, {
     method: "POST",
     headers: {

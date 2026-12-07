@@ -45,6 +45,9 @@ export function PhotoPicker({
         allowsEditing: true,
         aspect: [1, 1],
         quality: 0.8,
+        // Ask iOS for a JPEG-compatible export instead of HEIC.
+        preferredAssetRepresentationMode:
+          ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
       };
       const result = camera
         ? await ImagePicker.launchCameraAsync(options)
