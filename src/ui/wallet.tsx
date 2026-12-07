@@ -540,37 +540,7 @@ export function Wallet({
     );
   return (
     <Shell tab="Wallet" refreshing={catalogLoading || activityLoading} onRefresh={refreshWallet}>
-      {d.profile.gender === "Female" &&
-        (d.hostStatus === "pending" || isApprovedHost) && (
-          <Card>
-            <Row>
-              <Icon name="trending-up" color={c.mint} />
-              <View style={{ flex: 1 }}>
-                <T bold>Host earnings & withdrawals</T>
-                <T size={12} color={c.secondary}>
-                  {isApprovedHost
-                    ? `₹${d.hostEarnings} available to withdraw`
-                    : "Your earnings will be available after Host approval."}
-                </T>
-              </View>
-            </Row>
-            <Button
-              title={
-                isApprovedHost
-                  ? "Withdraw earnings"
-                  : "View application status"
-              }
-              variant="secondary"
-              onPress={() =>
-                go(
-                  isApprovedHost
-                    ? "/host/withdraw"
-                    : "/host/status",
-                )
-              }
-            />
-          </Card>
-        )}
+
       <Card style={{ padding: wideLayout ? 18 : 17, backgroundColor: c.mint, overflow: "hidden", gap: 0, borderColor: "rgba(176,47,70,0.9)", shadowColor: "#5d2434", shadowOpacity: 0.24, shadowRadius: 18, shadowOffset: { width: 0, height: 10 } }}>
         <BrandGradient />
         <Row style={{ justifyContent: "space-between", alignItems: "center" }}>

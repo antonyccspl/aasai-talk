@@ -22,7 +22,6 @@ import {
     useWorkspaceField,
     useWorkspacePeople,
 } from "../data/sample-workspace";
-import { supabasePublishableKey, supabaseUrl } from "../data/supabase-config";
 import {
     fetchUserPreferences,
     saveUserPreferences,
@@ -197,27 +196,6 @@ function useDemoState() {
   const [hostStatus, setHostStatus] = useState<
     "none" | "pending" | "approved" | "rejected" | "inactive" | "archived"
   >("none");
-  const [hostEarnings, setHostEarnings] = useWorkspaceField(
-    "hostEarnings",
-    850,
-  );
-  const [withdrawals, setWithdrawals] = useWorkspaceField<
-    {
-      id: string;
-      amount: number;
-      method: string;
-      status: string;
-      date: string;
-    }[]
-  >("withdrawals", [
-    {
-      id: "W-1001",
-      amount: 300,
-      method: "UPI (mahir@upi)",
-      status: "Completed",
-      date: "15 Sep",
-    },
-  ]);
   const [favorites, setFavorites] = useWorkspaceField<string[]>("favorites", [
     "priya",
     "kavya",
@@ -375,7 +353,7 @@ function useDemoState() {
   }, [available, blocked, favorites, user]);
   const [paid, setPaid] = useWorkspaceField("paid", true);
   const [later, setLater] = useWorkspaceField("later", false);
-  const [balance, setBalance] = useWorkspaceField("balance", 1250);
+  const [balance, setBalance] = useWorkspaceField("balance", 0);
   const [transactions, setTransactions] = useWorkspaceField<Transaction[]>(
     "transactions",
     [],
@@ -538,56 +516,6 @@ function useDemoState() {
     void platform.refreshPlatformData();
   };
 
-  // Submit announcement to Supabase DB
-  const submitAnnouncement = async (
-    title: string,
-    message: string,
-    audience = "All users",
-    tag = "Update",
-  ) => {
-    try {
-      await fetch(`${supabaseUrl}/rest/v1/announcements`, {
-        method: "POST",
-        headers: {
-          apikey: supabasePublishableKey,
-          "Content-Type": "application/json",
-          Prefer: "return=minimal",
-        },
-        body: JSON.stringify({
-          title,
-          message,
-          audience,
-          tag,
-          is_active: true,
-        }),
-      });
-      void platform.refreshPlatformData();
-    } catch (e) {
-      console.error("Failed to post announcement to DB:", e);
-    }
-  };
-
-  // Resolve safety report in Supabase DB
-  const resolveSafetyReport = async (
-    reportId: string,
-    status: "Open" | "Under review" | "Resolved" | "Rejected",
-    note?: string,
-  ) => {
-    try {
-      await fetch(`${supabaseUrl}/rest/v1/safety_reports?id=eq.${reportId}`, {
-        method: "PATCH",
-        headers: {
-          apikey: supabasePublishableKey,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ status, resolution_note: note ?? null }),
-      });
-      void platform.refreshPlatformData();
-    } catch (e) {
-      console.error("Failed to update report in DB:", e);
-    }
-  };
-
   return {
     ratings,
     setRatings,
@@ -611,10 +539,6 @@ function useDemoState() {
     setHostDraft,
     hostStatus,
     setHostStatus,
-    hostEarnings,
-    setHostEarnings,
-    withdrawals,
-    setWithdrawals,
     favorites,
     toggleFavorite,
     blocked,
@@ -676,8 +600,6 @@ function useDemoState() {
     identityLoadError,
     retryIdentityLoad,
     submitSafetyReport,
-    submitAnnouncement,
-    resolveSafetyReport,
   };
 }
 
