@@ -8,12 +8,16 @@ import {
     setHostLastSeenVisibility,
 } from "@/data/host-presence";
 import { fetchPhoneCallNotifications, markPhoneCallNotificationRead, type PhoneCallNotification } from "@/data/call-sessions";
-import { fetchPhoneMessageNotifications, subscribeToAllPhoneMessages, type PhoneMessageNotification } from "@/data/chat";
+import { fetchPhoneConversations, fetchPhoneMessageNotifications, subscribeToAllPhoneMessages, type PhoneMessageNotification } from "@/data/chat";
+import { fetchHostMaleMembers } from "@/data/host-members";
 import { clearAllPhoneNotifications, fetchDismissedPhoneAnnouncementIds } from "@/data/phone-notifications";
 import {
+    cancelPhoneAccountDeletion,
+    fetchPhoneAccountDeletionStatus,
     requestPhoneAccountDeletion,
     setPhoneBlock,
     type PhoneDeletionReason,
+    type PhoneDeletionRequestStatus,
 } from "@/data/phone-safety";
 import {
     fetchHostPayoutNotifications,
@@ -22,7 +26,10 @@ import {
 } from "@/data/host-payouts";
 import {
   fetchPushPreferences,
+  getBrowserCallPushStatus,
   registerBrowserCallPush,
+  unregisterBrowserCallPush,
+  type BrowserCallPushStatus,
   registerPushDevice,
   requestBrowserCallPushPermission,
   sendAndroidCallPushTest,
@@ -1247,9 +1254,40 @@ export function Settings({
   const [deleteReason, setDeleteReason] = useState("");
   const [otherDeleteReason, setOtherDeleteReason] = useState("");
   const [deleteSubmitting, setDeleteSubmitting] = useState(false);
+  // undefined = still loading; null = no request on file.
+  const [deletionStatus, setDeletionStatus] = useState<PhoneDeletionRequestStatus | null | undefined>(undefined);
+  useEffect(() => {
+    if (mode !== "delete-account" || !auth.demoPhone) return;
+    let active = true;
+    void auth
+      .getIdentityToken()
+      .then(fetchPhoneAccountDeletionStatus)
+      .then((status) => { if (active) setDeletionStatus(status); })
+      .catch((error) => {
+        console.warn("Unable to load account-deletion status:", error);
+        if (active) setDeletionStatus(null);
+      });
+    return () => { active = false; };
+  }, [mode, auth.demoPhone, auth.getIdentityToken]);
   const [refreshing, setRefreshing] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushMessage, setPushMessage] = useState("");
+  const [browserAlerts, setBrowserAlerts] = useState<BrowserCallPushStatus | null>(null);
+  useEffect(() => {
+    if (mode !== "notifications" || Platform.OS !== "web" || !auth.demoPhone) return;
+    let active = true;
+    void getBrowserCallPushStatus()
+      .then(async (status) => {
+        if (!active) return;
+        setBrowserAlerts(status);
+        // Keep this browser's subscription current on the server.
+        if (status === "on") await registerBrowserCallPush(await auth.getIdentityToken());
+      })
+      .catch((error) => console.warn("Unable to check browser call alerts:", error));
+    return () => {
+      active = false;
+    };
+  }, [mode, auth.demoPhone, auth.getIdentityToken]);
   const [notificationPreferencesLoading, setNotificationPreferencesLoading] = useState(false);
   const [notificationPreferencesBusy, setNotificationPreferencesBusy] = useState(false);
   const [notificationPreferencesError, setNotificationPreferencesError] = useState("");
@@ -1838,50 +1876,102 @@ export function Settings({
         {mode === "notifications" && notificationPreferencesError ? (
           <Notice error>{notificationPreferencesError}</Notice>
         ) : null}
-        {mode === "notifications" && Platform.OS === "web" && approvedHost && (
-          <Card style={{ gap: 10 }}>
-            <T bold size={15}>Background call alerts</T>
-            <T size={12} color={c.muted}>
-              Enable site notifications in a supported browser such as Chrome, Edge, Firefox, or Safari to get incoming-call alerts while Aasai Talk is in the background. Keep browser and device notifications enabled; the alert sound follows your device settings. On iPhone or iPad, use Safari’s Share menu to add Aasai Talk to your Home Screen, then open the new icon and enable alerts here. iPhone/iPad browser tabs cannot receive background call alerts.
-            </T>
-            <Button
-              title={pushBusy ? "Enabling…" : "Enable browser call alerts"}
-              icon="bell"
-              disabled={pushBusy || !auth.demoPhone}
-              onPress={() => {
-                let permission: Promise<void>;
-                try {
-                  permission = requestBrowserCallPushPermission();
-                } catch (error) {
-                  setPushMessage(error instanceof Error ? error.message : "Unable to request notification permission.");
-                  return;
-                }
-                setPushBusy(true);
-                setPushMessage("");
-                void permission
-                  .then(() => auth.getIdentityToken())
-                  .then(registerBrowserCallPush)
-                  .then(() => setPushMessage("Background call alerts are enabled for this browser."))
-                  .catch((error: unknown) => setPushMessage(error instanceof Error ? error.message : "Unable to enable browser call alerts."))
-                  .finally(() => setPushBusy(false));
-              }}
-            />
-            <Button
-              title={pushBusy ? "Sending…" : "Send browser test alert"}
-              variant="secondary"
-              disabled={pushBusy || !auth.demoPhone}
-              onPress={() => {
-                setPushBusy(true);
-                setPushMessage("");
-                void auth.getIdentityToken()
-                  .then(sendBrowserCallPushTest)
-                  .then(() => setPushMessage("A test alert was sent. Check this device's browser or system notifications."))
-                  .catch((error: unknown) => setPushMessage(error instanceof Error ? error.message : "Unable to send the browser test alert."))
-                  .finally(() => setPushBusy(false));
-              }}
-            />
+        {mode === "notifications" && Platform.OS === "web" && (
+          <Card style={{ gap: 12 }}>
+            <Row style={{ justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+              <View style={{ flex: 1, gap: 2 }}>
+                <T bold size={15}>Call alerts on this browser</T>
+                <T size={12.5} color={c.secondary}>
+                  Get a notification for incoming calls even when Aasai Talk is in the background.
+                </T>
+              </View>
+              {browserAlerts ? (
+                <Badge
+                  text={
+                    browserAlerts === "on"
+                      ? "On"
+                      : browserAlerts === "blocked"
+                        ? "Blocked"
+                        : browserAlerts === "off"
+                          ? "Off"
+                          : "Not available"
+                  }
+                  tone={browserAlerts === "on" ? "success" : browserAlerts === "blocked" ? "error" : browserAlerts === "off" ? "info" : "warning"}
+                />
+              ) : null}
+            </Row>
+            {browserAlerts === "install" ? (
+              <Notice tone="info" title="Add Aasai Talk to your Home Screen">
+                On iPhone or iPad, tap Share in Safari, choose Add to Home Screen, then open Aasai Talk from the new icon and turn on alerts here.
+              </Notice>
+            ) : browserAlerts === "unsupported" ? (
+              <Notice tone="warning">This browser can’t receive call alerts. Use Chrome, Edge, Firefox or Safari.</Notice>
+            ) : browserAlerts === "blocked" ? (
+              <Notice tone="warning" title="Notifications are blocked">
+                Click the icon next to the address bar, allow Notifications for this site, then reload this page.
+              </Notice>
+            ) : browserAlerts === "off" ? (
+              <Button
+                title={pushBusy ? "Turning on…" : "Turn on call alerts"}
+                icon="bell"
+                loading={pushBusy}
+                disabled={pushBusy || !auth.demoPhone}
+                onPress={() => {
+                  setPushBusy(true);
+                  setPushMessage("");
+                  void requestBrowserCallPushPermission()
+                    .then(() => auth.getIdentityToken())
+                    .then(registerBrowserCallPush)
+                    .then(() => {
+                      setBrowserAlerts("on");
+                      setPushMessage("Call alerts are on for this browser.");
+                    })
+                    .catch(async (error: unknown) => {
+                      setBrowserAlerts(await getBrowserCallPushStatus().catch(() => "off" as const));
+                      setPushMessage(error instanceof Error ? error.message : "Unable to turn on call alerts.");
+                    })
+                    .finally(() => setPushBusy(false));
+                }}
+              />
+            ) : browserAlerts === "on" ? (
+              <Row style={{ gap: 10 }}>
+                <Button
+                  title={pushBusy ? "Sending…" : "Send a test alert"}
+                  icon="send"
+                  variant="secondary"
+                  style={{ flex: 1 }}
+                  disabled={pushBusy || !auth.demoPhone}
+                  onPress={() => {
+                    setPushBusy(true);
+                    setPushMessage("");
+                    void auth.getIdentityToken()
+                      .then(sendBrowserCallPushTest)
+                      .then(() => setPushMessage("Test alert sent. It should appear in a few seconds."))
+                      .catch((error: unknown) => setPushMessage(error instanceof Error ? error.message : "Unable to send the test alert."))
+                      .finally(() => setPushBusy(false));
+                  }}
+                />
+                <Button
+                  title="Turn off"
+                  variant="ghost"
+                  disabled={pushBusy || !auth.demoPhone}
+                  onPress={() => {
+                    setPushBusy(true);
+                    setPushMessage("");
+                    void auth.getIdentityToken()
+                      .then(unregisterBrowserCallPush)
+                      .then(() => {
+                        setBrowserAlerts("off");
+                        setPushMessage("Call alerts are off for this browser.");
+                      })
+                      .catch((error: unknown) => setPushMessage(error instanceof Error ? error.message : "Unable to turn off call alerts."))
+                      .finally(() => setPushBusy(false));
+                  }}
+                />
+              </Row>
+            ) : null}
             {pushMessage ? (
-              <Notice tone={/enabled|test alert.*sent/i.test(pushMessage) ? "success" : /blocked|allow|does not support|home screen|permission/i.test(pushMessage) ? "warning" : "error"}>
+              <Notice tone={/ are on|test alert sent| are off/i.test(pushMessage) ? "success" : /blocked|allow|does not support|home screen|permission/i.test(pushMessage) ? "warning" : "error"}>
                 {pushMessage}
               </Notice>
             ) : null}
@@ -2195,7 +2285,25 @@ export function Settings({
         {d.active && (
           <Notice tone="warning" title="You’re still on a call">End your current call before continuing.</Notice>
         )}
-        {mode === "delete-account" && (
+        {mode === "delete-account" && deletionStatus === undefined ? <LoadingCards count={1} /> : null}
+        {mode === "delete-account" && (deletionStatus?.status === "pending" || deletionStatus?.status === "processing") ? (
+          <Card style={{ gap: 10 }}>
+            <Row style={{ justifyContent: "space-between", alignItems: "center" }}>
+              <T bold size={17}>Your deletion request</T>
+              <Badge
+                text={deletionStatus.status === "pending" ? "Waiting for review" : "Being processed"}
+                tone="warning"
+              />
+            </Row>
+            <T size={13} color={c.secondary}>
+              {`Requested on ${new Date(deletionStatus.requested_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}. `}
+              {deletionStatus.status === "pending"
+                ? `Your account will be deleted after review, by ${new Date(deletionStatus.scheduled_for).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}. Until then you can keep using Aasai Talk, and you can cancel this request.`
+                : "Our team is completing the deletion. Contact Help & support if you want to stop it."}
+            </T>
+          </Card>
+        ) : null}
+        {mode === "delete-account" && deletionStatus !== undefined && deletionStatus?.status !== "pending" && deletionStatus?.status !== "processing" && (
           <Card>
             <T bold size={17}>
               Why are you leaving?
@@ -2225,7 +2333,7 @@ export function Settings({
               />
             )}
             <Notice>
-              Your request will be reviewed before account deletion is completed.
+              Your request will be reviewed, and your account deleted within 15 days. You can cancel it before then.
             </Notice>
             <Field
               label="Type DELETE to confirm"
@@ -2234,15 +2342,15 @@ export function Settings({
             />
           </Card>
         )}
-        {message && <Notice tone={/could not|unable|failed/i.test(message) ? "error" : "success"}>{message}</Notice>}
-        <Button
-          title={mode === "logout" ? "Log out" : "Request account deletion"}
+        {message && <Notice tone={/could not|unable|failed|already being|no pending/i.test(message) ? "error" : "success"}>{message}</Notice>}
+        {mode === "logout" || (deletionStatus !== undefined && deletionStatus?.status !== "pending" && deletionStatus?.status !== "processing") ? <Button
+          title={mode === "logout" ? "Log out" : deleteSubmitting ? "Sending request…" : "Request account deletion"}
           variant="danger"
           disabled={
             !!d.active ||
             deleteSubmitting ||
             (mode === "delete-account" &&
-              (confirmation !== "DELETE" ||
+              (confirmation.trim().toUpperCase() !== "DELETE" ||
                 !deleteReason ||
                 (deleteReason === "Others" && !otherDeleteReason.trim())))
           }
@@ -2270,12 +2378,19 @@ export function Settings({
                     otherDeleteReason.trim(),
                   ),
                 )
-                .then(() => {
+                .then((scheduledFor) => {
                   d.setDeletionRequest({
                     reason: deleteReason,
                     details: otherDeleteReason.trim(),
                     requestedAt: new Date().toISOString(),
                   });
+                  setDeletionStatus({
+                    status: "pending",
+                    reason: deleteReason,
+                    requested_at: new Date().toISOString(),
+                    scheduled_for: scheduledFor,
+                  });
+                  setConfirmation("");
                   setMessage(
                     "Your deletion request has been received. We will review it before completing the deletion.",
                   );
@@ -2287,12 +2402,33 @@ export function Settings({
                 .finally(() => setDeleteSubmitting(false));
             }
           }}
-        />
-        <Button
-          title="Keep my account"
-          variant="secondary"
-          onPress={() => go("/profile")}
-        />
+        /> : null}
+        {mode === "delete-account" && deletionStatus?.status === "pending" ? (
+          <Button
+            title={deleteSubmitting ? "Cancelling…" : "Cancel deletion and keep my account"}
+            disabled={deleteSubmitting}
+            onPress={() => {
+              setDeleteSubmitting(true);
+              setMessage("");
+              void auth
+                .getIdentityToken()
+                .then(cancelPhoneAccountDeletion)
+                .then(() => {
+                  d.setDeletionRequest(null as never);
+                  setDeletionStatus({ ...deletionStatus, status: "cancelled" });
+                  setMessage("Your deletion request was cancelled. Your account stays active.");
+                })
+                .catch((error) => setMessage(error instanceof Error ? error.message : "Unable to cancel the request."))
+                .finally(() => setDeleteSubmitting(false));
+            }}
+          />
+        ) : (
+          <Button
+            title="Keep my account"
+            variant="secondary"
+            onPress={() => go("/profile")}
+          />
+        )}
       </Shell>
     );
   return (
@@ -2368,10 +2504,38 @@ export function Settings({
     </Shell>
   );
 }
+function useSafetyPerson(id: string) {
+  const auth = useAuth();
+  const base = personFor(id);
+  const inDirectory = base.name !== "Caller" && base.name !== "Person unavailable";
+  const [found, setFound] = useState<{ name?: string; photo?: string }>({});
+  useEffect(() => {
+    if (inDirectory || !auth.demoPhone || !id.startsWith("phone_")) return;
+    const digits = id.slice("phone_".length);
+    let active = true;
+    void Promise.all([
+      fetchPhoneConversations(auth.demoPhone).catch(() => []),
+      fetchHostMaleMembers().catch(() => []),
+    ]).then(([rows, members]) => {
+      if (!active) return;
+      const row = rows.find((item) => item.other_phone.replace(/\D/g, "") === digits);
+      const member = members.find((item) => item.phone.replace(/\D/g, "") === digits);
+      setFound({
+        name:
+          member?.displayName?.trim() ||
+          row?.other_display_name?.trim() ||
+          (row?.other_username ? `@${row.other_username}` : undefined),
+        photo: member?.photoUrl || row?.other_avatar_url || undefined,
+      });
+    });
+    return () => { active = false; };
+  }, [auth.demoPhone, id, inDirectory]);
+  return { ...base, name: found.name || (inDirectory ? base.name : "this member"), photo: found.photo || base.photo };
+}
 export function Safety({ id, mode }: { id: string; mode: string }) {
   const d = useDemo();
   const auth = useAuth();
-  const p = personFor(id);
+  const p = useSafetyPerson(id);
   const [reason, setReason] = useState("");
   const [description, setDescription] = useState("");
   const [success, setSuccess] = useState(false);
@@ -2415,7 +2579,8 @@ export function Safety({ id, mode }: { id: string; mode: string }) {
               d.setBlocked((values) =>
                 blocked ? values.filter((value) => value !== id) : [...values, id],
               );
-              router.replace(`/user/${id}` as never);
+              if (router.canGoBack()) router.back();
+              else router.replace(`/chat/${id}` as never);
             })()
               .catch((error) => {
                 console.error("Unable to update phone block:", error);
@@ -2428,7 +2593,7 @@ export function Safety({ id, mode }: { id: string; mode: string }) {
         <Button
           title="Cancel"
           variant="secondary"
-          onPress={() => router.replace("/explore" as never)}
+          onPress={() => (router.canGoBack() ? router.back() : router.replace("/explore" as never))}
         />
       </Shell>
     );
@@ -2510,7 +2675,7 @@ export function Safety({ id, mode }: { id: string; mode: string }) {
             variant="secondary"
             onPress={() => go(`/block/${id}`)}
           />
-          <Button title="Back to Explore" onPress={() => go("/explore")} />
+          <Button title="Done" onPress={() => (router.canGoBack() ? router.back() : router.replace("/explore" as never))} />
         </>
       ) : (
         <>
@@ -2523,7 +2688,7 @@ export function Safety({ id, mode }: { id: string; mode: string }) {
             safety moderators. Include only relevant message text or call
             details. Audio and video calls are not recorded or stored.
           </T>
-          <View style={{ gap: 10 }}>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
             {[
               "Spam",
               "Harassment",
@@ -2550,6 +2715,7 @@ export function Safety({ id, mode }: { id: string; mode: string }) {
             value={description}
             onChange={setDescription}
             multiline
+            maxLength={2000}
           />
           {submitError ? <Notice error>{submitError}</Notice> : null}
           <Button
@@ -2562,7 +2728,12 @@ export function Safety({ id, mode }: { id: string; mode: string }) {
                 .then(() => setSuccess(true))
                 .catch((error) => {
                   console.error("Unable to submit safety report:", error);
-                  setSubmitError("Your report could not be saved. Please check your connection and try again.");
+                  const detail = error instanceof Error ? error.message : "";
+                  setSubmitError(
+                    /failed to fetch|network/i.test(detail) || !detail
+                      ? "Your report could not be sent. Check your connection and try again."
+                      : detail,
+                  );
                 })
                 .finally(() => setSubmitting(false));
             }}

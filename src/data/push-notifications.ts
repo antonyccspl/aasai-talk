@@ -248,6 +248,21 @@ export async function registerBrowserCallPush(idToken: string) {
   });
 }
 
+export type BrowserCallPushStatus = "unsupported" | "install" | "blocked" | "off" | "on";
+
+/** Whether this browser can receive background call alerts, and if they are on. */
+export async function getBrowserCallPushStatus(): Promise<BrowserCallPushStatus> {
+  if (Platform.OS !== "web") return "unsupported";
+  if (iosNeedsHomeScreenInstall()) return "install";
+  if (!window.isSecureContext || !("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window))
+    return "unsupported";
+  if (Notification.permission === "denied") return "blocked";
+  if (Notification.permission !== "granted") return "off";
+  const registration = await navigator.serviceWorker.getRegistration("/");
+  const subscription = await registration?.pushManager.getSubscription();
+  return subscription ? "on" : "off";
+}
+
 export async function sendBrowserCallPushTest(idToken: string) {
   const result = await requestPushAction(idToken, "test_web");
   if (!result || typeof result !== "object" || !("sent" in result) || result.sent !== true)

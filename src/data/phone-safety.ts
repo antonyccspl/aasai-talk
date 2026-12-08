@@ -73,3 +73,29 @@ export async function requestPhoneAccountDeletion(
     throw new Error("Invalid account-deletion request response.");
   return result.scheduled_for;
 }
+export type PhoneDeletionRequestStatus = {
+  status: "pending" | "processing" | "completed" | "cancelled";
+  reason: string;
+  requested_at: string;
+  scheduled_for: string;
+};
+
+/** The member's own account-deletion request, if any. */
+export async function fetchPhoneAccountDeletionStatus(idToken: string) {
+  const result = await requestPhoneSafety<{ request: unknown }>(idToken, "delete-status");
+  const request = result.request;
+  if (request === null) return null;
+  if (
+    !request ||
+    typeof request !== "object" ||
+    !("status" in request) ||
+    !["pending", "processing", "completed", "cancelled"].includes(String(request.status))
+  )
+    throw new Error("Invalid account-deletion status from the server.");
+  return request as PhoneDeletionRequestStatus;
+}
+
+/** Withdraw a pending account-deletion request. */
+export async function cancelPhoneAccountDeletion(idToken: string) {
+  await requestPhoneSafety(idToken, "cancel-delete-request");
+}

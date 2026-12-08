@@ -99,6 +99,46 @@ Deno.serve(async (request) => {
       return Response.json({ ok: true }, { headers: corsHeaders });
     }
 
+    if (action === "delete-status") {
+      const { data, error } = await admin
+        .from("phone_account_deletion_requests")
+        .select("status,reason,requested_at,scheduled_for")
+        .eq("phone", identity.phone)
+        .maybeSingle();
+      if (error) throw error;
+      return Response.json({ request: data ?? null }, { headers: corsHeaders });
+    }
+
+    if (action === "cancel-delete-request") {
+      const { data: existing, error: existingError } = await admin
+        .from("phone_account_deletion_requests")
+        .select("status")
+        .eq("phone", identity.phone)
+        .maybeSingle();
+      if (existingError) throw existingError;
+      if (!existing || existing.status !== "pending")
+        return Response.json(
+          {
+            error: existing?.status === "processing"
+              ? "Your deletion is already being processed. Contact Help & support to stop it."
+              : "There is no pending deletion request to cancel.",
+          },
+          { status: 409, headers: corsHeaders },
+        );
+      const { error } = await admin
+        .from("phone_account_deletion_requests")
+        .update({
+          status: "cancelled",
+          reviewed_at: new Date().toISOString(),
+          reviewed_by: null,
+          review_note: "Cancelled by the member.",
+        })
+        .eq("phone", identity.phone)
+        .eq("status", "pending");
+      if (error) throw error;
+      return Response.json({ ok: true }, { headers: corsHeaders });
+    }
+
     if (action === "delete-request") {
       const reason = typeof body.reason === "string" ? body.reason : "";
       const details = typeof body.details === "string" ? body.details.trim() : "";
