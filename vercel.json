@@ -1,10 +1,17 @@
 {
+  "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "npm run build:web",
   "outputDirectory": "dist",
+  "git": {
+    "deploymentEnabled": {
+      "**": false,
+      "aasaitalk-v1.0": true
+    }
+  },
   "rewrites": [
     {
       "source": "/(.*)",
       "destination": "/"
     }
-  ] 
-} 
+  ]
+}
