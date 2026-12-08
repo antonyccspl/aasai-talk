@@ -24,7 +24,7 @@ import {
 } from "./components";
 import { PhotoPicker } from "./photo-picker";
 import { formatTalkDuration, useDemo } from "./store";
-import { colors as c } from "./theme";
+import { colors as c, feedback } from "./theme";
 
 const hostDate = (value: string) => {
   const parsed = new Date(value.includes("T") ? value : `${value.slice(0, 10)}T00:00:00`);
@@ -36,21 +36,21 @@ type PayoutAlertTone = "review" | "processing" | "success" | "info" | "error";
 
 function PayoutAlert({ tone, title, children }: { tone: PayoutAlertTone; title: string; children: React.ReactNode }) {
   const style = {
-    review: { background: "#fff8df", border: "#f0d28a", accent: "#a56500", icon: "clock" as const },
-    processing: { background: "#edf8f4", border: "#b9e4d2", accent: "#087f5b", icon: "shield" as const },
-    success: { background: "#edfbf3", border: "#a7e3c2", accent: "#087f5b", icon: "check-circle" as const },
-    info: { background: "#eef4ff", border: "#bdd0f7", accent: "#315aa7", icon: "info" as const },
-    error: { background: "#fff0f1", border: "#f4c0c7", accent: c.error, icon: "alert-circle" as const },
+    review: { ...feedback.warning, icon: "clock" as const },
+    processing: { ...feedback.success, icon: "shield" as const },
+    success: { ...feedback.success, icon: "check-circle" as const },
+    info: { ...feedback.info, icon: "info" as const },
+    error: { ...feedback.error, icon: "alert-circle" as const },
   }[tone];
   return (
-    <View accessibilityLiveRegion="polite" style={{ backgroundColor: style.background, borderWidth: 1, borderColor: style.border, borderLeftWidth: 5, borderLeftColor: style.accent, borderRadius: 18, padding: 15, gap: 8 }}>
+    <View accessibilityLiveRegion="polite" style={{ backgroundColor: style.background, borderWidth: 1, borderColor: style.border, borderRadius: 14, padding: 14, gap: 8 }}>
       <Row style={{ alignItems: "flex-start" }}>
-        <View style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: `${style.accent}18`, alignItems: "center", justifyContent: "center" }}>
+        <View style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: style.iconBackground, alignItems: "center", justifyContent: "center" }}>
           <Icon name={style.icon} size={17} color={style.accent} />
         </View>
         <View style={{ flex: 1, gap: 3 }}>
           <T bold size={14} color={style.accent}>{title}</T>
-          <T size={12} color={c.secondary}>{children}</T>
+          <T size={12.5} color={style.text}>{children}</T>
         </View>
       </Row>
     </View>
@@ -495,17 +495,16 @@ export function HostWithdrawals({ preview = false }: { preview?: boolean }) {
   return (
     <Shell title="Host earnings">
       {previewMode && <Notice tone="info" title="Review in progress">Your application is pending review.</Notice>}
-      <Card style={{ backgroundColor: "#2a1b37", borderWidth: 1, borderColor: "#493056", padding: 22, gap: 16, overflow: "hidden" }}>
-        <View style={{ position: "absolute", width: 180, height: 180, borderRadius: 90, right: -70, top: -70, backgroundColor: "#ffffff0d" }} />
+      <Card style={{ backgroundColor: c.plum, borderColor: c.plum, padding: 22, gap: 16, overflow: "hidden" }}>
         <Row style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
           <View style={{ gap: 5 }}>
-            <T mono size={10} bold color="#d9c7e6">YOUR AVAILABLE EARNINGS</T>
-            <T size={34} bold color="#ffffff">{dashboard ? `₹${availableEarnings.toLocaleString("en-IN")}` : "Loading…"}</T>
-            <T size={12} color="#e5d8ed">Ready for you to withdraw</T>
+            <T variant="label" color={c.overlayText}>YOUR AVAILABLE EARNINGS</T>
+            <T variant="display" color="#ffffff">{dashboard ? `₹${availableEarnings.toLocaleString("en-IN")}` : "Loading…"}</T>
+            <T size={12.5} color={c.overlayText}>Ready for you to withdraw</T>
           </View>
-          <View style={{ width: 48, height: 48, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: "#ffffff18", borderWidth: 1, borderColor: "#ffffff30" }}><Icon name="credit-card" size={23} color="#ffd49a" /></View>
+          <View style={{ width: 48, height: 48, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.12)" }}><Icon name="credit-card" size={23} color={c.champagne} /></View>
         </Row>
-        <View style={{ alignSelf: "flex-start", paddingHorizontal: 11, paddingVertical: 7, borderRadius: 999, backgroundColor: "#ffffff14" }}><T size={11} bold color="#ffffff">Minimum withdrawal · ₹100</T></View>
+        <View style={{ alignSelf: "flex-start", paddingHorizontal: 11, paddingVertical: 7, borderRadius: 999, backgroundColor: "rgba(255,255,255,0.12)" }}><T size={11} bold color="#ffffff">Minimum withdrawal · ₹100</T></View>
       </Card>
       {payoutAccount && (
         <View style={{ gap: 12, paddingVertical: 6 }}>

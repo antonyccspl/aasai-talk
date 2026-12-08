@@ -698,6 +698,7 @@ export function Setting({
   value,
   onToggle,
   danger,
+  unread,
 }: {
   title: string;
   detail?: string;
@@ -706,6 +707,8 @@ export function Setting({
   value?: boolean;
   onToggle?: (v: boolean) => void;
   danger?: boolean;
+  /** Shows an unread dot and bolder title (notifications). */
+  unread?: boolean;
 }) {
   const grouped = useContext(GroupContext);
   const tint = danger ? c.danger : c.mint;
@@ -730,15 +733,16 @@ export function Setting({
         <Icon name={icon} color={tint} size={17} />
       </View>
       <View style={{ flex: 1, gap: 1 }}>
-        <T size={15} bold={false} mono color={danger ? c.danger : c.text}>
+        <T size={15} bold={Boolean(unread)} mono={!unread} color={danger ? c.danger : c.text}>
           {title}
         </T>
         {detail && (
-          <T size={12.5} color={c.muted}>
+          <T size={12.5} color={c.muted} numberOfLines={unread !== undefined ? 2 : undefined}>
             {detail}
           </T>
         )}
       </View>
+      {unread ? <View accessibilityLabel="Unread" style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: c.mint }} /> : null}
       {onToggle ? (
         <Switch
           accessibilityLabel={title}

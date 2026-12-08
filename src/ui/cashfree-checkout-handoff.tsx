@@ -1,6 +1,7 @@
 import { getCashfreeCheckoutSession, getCashfreeCheckoutStatus } from "@/data/cashfree";
 import { startCashfreeCheckout } from "@/data/cashfree-checkout";
 import { Button, Card, Empty, Notice, Shell, T } from "@/ui/components";
+import { colors as c } from "@/ui/theme";
 import { useEffect, useState } from "react";
 import { Linking } from "react-native";
 
@@ -114,10 +115,10 @@ export function CashfreeCheckoutHandoff({
         <>
           <T size={24} bold>Complete your recharge</T>
           <Card>
-            <T color="#766871">Coin top-up</T>
+            <T color={c.secondary}>Coin top-up</T>
             <T size={32} bold>{checkout.coins.toLocaleString("en-IN")} coins</T>
-            <T color="#766871">₹{(checkout.amount_paise / 100).toLocaleString("en-IN")}</T>
-            <T size={12} color="#766871">This purchase is securely linked to the account that started it in Aasai Talk.</T>
+            <T color={c.secondary}>₹{(checkout.amount_paise / 100).toLocaleString("en-IN")}</T>
+            <T size={12} color={c.secondary}>This purchase is securely linked to the account that started it in Aasai Talk.</T>
           </Card>
           {state === "paid" && <Notice tone="success" title="Payment received">Payment confirmed. Returning to Aasai Talk to update your wallet…</Notice>}
           {state === "failed" && <Notice tone="error" title="Payment incomplete">Payment was not completed. No coins were added.</Notice>}

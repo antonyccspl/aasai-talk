@@ -54,11 +54,12 @@ import {
     Section,
     Setting,
     Shell,
-    T
+    T,
+  SettingsGroup,
 } from "./components";
 import { PhotoPicker } from "./photo-picker";
 import { people, personFor, useDemo } from "./store";
-import { colors as c } from "./theme";
+import { colors as c, feedback, space } from "./theme";
 import { Welcome } from "./welcome";
 import { priorityIndianLanguages, useLanguage } from "./language";
 import { policyFallbacks } from "@/data/policy-content";
@@ -926,14 +927,14 @@ export function ProfileEdit({ onboarding }: { onboarding?: boolean }) {
             gap: 13,
             padding: 18,
             borderRadius: 22,
-            backgroundColor: "#ecfdf5",
+            backgroundColor: feedback.success.background,
             borderWidth: 1,
-            borderColor: "#86efac",
+            borderColor: feedback.success.border,
           }}
         >
           <Row style={{ alignItems: "center", gap: 12 }}>
-            <View style={{ width: 42, height: 42, borderRadius: 21, alignItems: "center", justifyContent: "center", backgroundColor: "#d1fae5" }}>
-              <ActivityIndicator color={c.mint} />
+            <View style={{ width: 42, height: 42, borderRadius: 21, alignItems: "center", justifyContent: "center", backgroundColor: feedback.success.iconBackground }}>
+              <ActivityIndicator color={c.success} />
             </View>
             <View style={{ flex: 1, gap: 2 }}>
               <T bold size={16}>Securing your new photo</T>
@@ -947,10 +948,10 @@ export function ProfileEdit({ onboarding }: { onboarding?: boolean }) {
               "Publishing it immediately",
             ].map((step, index) => (
               <Row key={step} style={{ alignItems: "center", gap: 9 }}>
-                <View style={{ width: 21, height: 21, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: index === 0 ? c.mint : "#bbf7d0" }}>
-                  <T bold size={11} color={index === 0 ? "#fff" : "#166534"}>{index + 1}</T>
+                <View style={{ width: 21, height: 21, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: index === 0 ? c.success : feedback.success.iconBackground }}>
+                  <T bold size={11} color={index === 0 ? c.ink : feedback.success.accent}>{index + 1}</T>
                 </View>
-                <T size={13} color={index === 0 ? c.ink : c.secondary}>{step}</T>
+                <T size={13} bold={index === 0} color={index === 0 ? c.text : c.secondary}>{step}</T>
               </Row>
             ))}
           </View>
@@ -963,23 +964,23 @@ export function ProfileEdit({ onboarding }: { onboarding?: boolean }) {
             gap: 10,
             padding: 18,
             borderRadius: 20,
-            backgroundColor: "#fff1f2",
+            backgroundColor: feedback.error.background,
             borderWidth: 1,
-            borderColor: "#fda4af",
+            borderColor: feedback.error.border,
             borderLeftWidth: 6,
             borderLeftColor: c.error,
           }}
         >
           <Row style={{ alignItems: "center", gap: 10 }}>
-            <View style={{ width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center", backgroundColor: "#ffe4e6" }}>
+            <View style={{ width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center", backgroundColor: feedback.error.iconBackground }}>
               <Icon name="shield" size={20} color={c.error} />
             </View>
             <T bold size={17} color={c.error}>Photo not allowed</T>
           </Row>
-          <T size={14} color="#9f1239">
+          <T size={14} color={feedback.error.text}>
             Explicit sexual or nude images are not allowed on Aasai Talk. Choose another clear, non-explicit photo.
           </T>
-          <T size={12} color="#9f1239">
+          <T size={12} color={feedback.error.text}>
             This image was not saved and is not visible to other people.
           </T>
         </View>
@@ -1085,68 +1086,58 @@ export function Profile() {
   const inCall = d.active?.status === "Connected" || d.active?.status === "Ringing";
   return (
     <Shell title="My profile">
-      <Card style={{ backgroundColor: c.low, paddingVertical: 18, paddingHorizontal: 18, borderColor: c.line, borderRadius: 28 }}>
-        <View style={{ alignItems: "center", gap: 10, paddingVertical: 6 }}>
-          <Avatar size={84} />
-          <T size={24} bold>
-            {d.profile.name}
-          </T>
-          <T color={c.muted}>@{d.profile.username}</T>
-          {approvedHost && (
-            <Badge
-              text={inCall ? "Busy on another call" : "Online"}
-              warning={inCall}
-            />
-          )}
-        </View>
-      </Card>
-      <Card style={{ borderRadius: 24 }}>
-        <T>{d.profile.bio}</T>
-        <Row style={{ flexWrap: "wrap" }}>
-          {[...d.profile.languages, ...d.profile.interests].map((x) => (
-            <Chip key={x} title={x} />
-          ))}
-        </Row>
+      <View style={{ alignItems: "center", gap: 6, paddingVertical: space.md }}>
+        <Avatar size={96} />
+        <T variant="title" style={{ marginTop: space.sm }}>
+          {d.profile.name}
+        </T>
+        <T variant="callout" color={c.muted}>@{d.profile.username}</T>
+        {approvedHost && (
+          <Badge
+            text={inCall ? "Busy on another call" : "Online"}
+            warning={inCall}
+          />
+        )}
         <Button
           title="Edit profile"
           icon="edit-2"
           variant="secondary"
+          size="sm"
+          style={{ marginTop: space.sm, minWidth: 160 }}
           onPress={() => go("/profile/edit")}
         />
-      </Card>
-      {approvedHost && (
-        <Setting
-          title="Presence status"
-          detail="Automatic from app activity and calls"
-          icon="radio"
-          onPress={() => go("/profile/availability")}
-        />
-      )}
-      {d.profile.gender !== "Female" && (
-        <Setting
-          title="Favorites"
-          icon="heart"
-          onPress={() => go("/favorites")}
-        />
-      )}
-      <Setting title="Call history" icon="phone" onPress={() => go("/calls")} />
-      {d.paid && d.hostStatus !== "approved" && (
-        <Setting
-          title="Wallet"
-          icon="credit-card"
-          onPress={() => go("/wallet")}
-        />
-      )}
-      <Setting
-        title="Notifications"
-        icon="bell"
-        onPress={() => go("/notifications")}
-      />
-      <Setting
-        title="Settings"
-        icon="settings"
-        onPress={() => go("/settings")}
-      />
+      </View>
+      {d.profile.bio || d.profile.languages.length || d.profile.interests.length ? (
+        <Card>
+          {d.profile.bio ? <T color={c.secondary}>{d.profile.bio}</T> : null}
+          <Row style={{ flexWrap: "wrap", gap: 6 }}>
+            {[...d.profile.languages, ...d.profile.interests].map((x) => (
+              <Chip key={x} title={x} />
+            ))}
+          </Row>
+        </Card>
+      ) : null}
+      <SettingsGroup title="Activity">
+        {approvedHost ? (
+          <Setting
+            title="Presence status"
+            detail="Automatic from app activity and calls"
+            icon="radio"
+            onPress={() => go("/profile/availability")}
+          />
+        ) : null}
+        {d.profile.gender !== "Female" ? (
+          <Setting title="Favorites" icon="heart" onPress={() => go("/favorites")} />
+        ) : null}
+        <Setting title="Call history" icon="phone" onPress={() => go("/calls")} />
+        {d.paid && d.hostStatus !== "approved" ? (
+          <Setting title="Wallet" detail={`${d.balance.toLocaleString("en-IN")} coins`} icon="credit-card" onPress={() => go("/wallet")} />
+        ) : null}
+        <Setting title="Notifications" icon="bell" onPress={() => go("/notifications")} />
+      </SettingsGroup>
+      <SettingsGroup>
+        <Setting title="Settings" icon="settings" onPress={() => go("/settings")} />
+      </SettingsGroup>
     </Shell>
   );
 }
@@ -1517,7 +1508,7 @@ export function Settings({
               })}
             >
               <View style={{ alignSelf: "flex-end", width: 23, height: 23, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: selected ? c.success : c.surface, borderWidth: selected ? 0 : 1, borderColor: c.line }}>
-                {selected ? <Icon name="check" color="#fff" size={15} /> : null}
+                {selected ? <Icon name="check" color={c.ink} size={15} /> : null}
               </View>
               <View style={{ gap: 2 }}>
                 <T bold size={17} numberOfLines={1}>{item.nativeLabel}</T>
@@ -2287,64 +2278,68 @@ export function Settings({
       onRefresh={refreshAccountData}
     >
       {d.profile.gender === "Female" && (
-        <>
-          {d.hostStatus === "none" && (
+        <SettingsGroup title="Hosting">
+          {d.hostStatus === "none" ? (
             <Setting
               title="Become a Host"
               detail="Talk with people and earn. Apply for admin review."
+              icon="star"
               onPress={() => go("/host/apply")}
             />
-          )}
-          {d.hostStatus === "pending" && (
+          ) : null}
+          {d.hostStatus === "pending" ? (
             <Setting
               title="Host application"
               detail="Pending review"
+              icon="clock"
               onPress={() => go("/host/status")}
             />
-          )}
-          {d.hostStatus === "approved" && (
+          ) : null}
+          {d.hostStatus === "approved" ? (
             <Setting
               title="Host earnings & withdrawals"
               detail="View available earnings and request a withdrawal."
+              icon="credit-card"
               onPress={() => go("/host/withdraw")}
             />
-          )}
-        </>
+          ) : null}
+        </SettingsGroup>
       )}
-      <Setting
-        title="App language"
-        detail={languageLabel}
-        icon="globe"
-        onPress={() => go("/settings/language")}
-      />
-      <Setting
-        title="Help & support"
-        detail="Send a private request and follow our replies."
-        icon="help-circle"
-        onPress={() => go("/settings/help")}
-      />
-      {[
-        ["Privacy policy", "settings/policies/privacy"],
-        ["Terms and conditions", "settings/policies/terms"],
-        ["Safety center", "settings/policies/safety"],
-        ["Community guidelines", "settings/policies/community"],
-      ].map(([name, path]) => (
-        <Setting key={path} title={name} onPress={() => go(`/${path}`)} />
-      ))}
-      <Button
-        title="Log out"
-        variant="secondary"
-        icon="log-out"
-        onPress={() => go("/settings/logout")}
-      />
-      <Button
-        title="Delete account"
-        variant="danger"
-        icon="trash-2"
-        onPress={() => go("/settings/delete-account")}
-      />
-      <T mono size={11} color={c.muted} style={{ textAlign: "center" }}>
-        AASAI TALK · VERSION 1.0
+      <SettingsGroup title="Preferences">
+        <Setting
+          title="App language"
+          detail={languageLabel}
+          icon="globe"
+          onPress={() => go("/settings/language")}
+        />
+        <Setting
+          title="Notifications"
+          icon="bell"
+          onPress={() => go("/notifications")}
+        />
+        <Setting
+          title="Help & support"
+          detail="Send a private request and follow our replies."
+          icon="help-circle"
+          onPress={() => go("/settings/help")}
+        />
+      </SettingsGroup>
+      <SettingsGroup title="Legal & safety">
+        {([
+          ["Privacy policy", "settings/policies/privacy", "lock"],
+          ["Terms and conditions", "settings/policies/terms", "file-text"],
+          ["Safety center", "settings/policies/safety", "shield"],
+          ["Community guidelines", "settings/policies/community", "users"],
+        ] as const).map(([name, path, icon]) => (
+          <Setting key={path} title={name} icon={icon} onPress={() => go(`/${path}`)} />
+        ))}
+      </SettingsGroup>
+      <SettingsGroup title="Account">
+        <Setting title="Log out" icon="log-out" onPress={() => go("/settings/logout")} />
+        <Setting title="Delete account" icon="trash-2" danger onPress={() => go("/settings/delete-account")} />
+      </SettingsGroup>
+      <T variant="caption" color={c.muted} style={{ textAlign: "center", marginTop: space.sm }}>
+        Aasai Talk · Version 1.0
       </T>
     </Shell>
   );
@@ -2657,24 +2652,25 @@ export function Notifications() {
   };
   return (
     <Shell title="Notifications">
-      <Card style={{ padding: 14 }}>
-        <View style={{ gap: 10 }}>
-          <View style={{ gap: 2 }}>
-            <T bold size={14}>Your inbox</T>
-            <T size={11} color={c.secondary}>Messages, call updates, payout updates, safety updates, and announcements in one place.</T>
-          </View>
-          <Row style={{ justifyContent: "flex-end", flexWrap: "wrap" }}>
-            <Button title="Preferences" variant="secondary" onPress={() => go("/settings/notifications")} />
-            <Button
-              title={clearing ? "Clearing…" : "Clear all"}
-              variant="secondary"
-              disabled={loading || clearing || !hasNotifications}
-              onPress={() => {
-                if (Platform.OS === "web") {
-                  if (window.confirm("Clear all notifications? Your chats will not be deleted.")) clearNotifications();
-                  return;
-                }
-                Alert.alert(
+      <Row style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+        <T variant="callout" color={c.secondary} style={{ flex: 1, minWidth: 200 }}>
+          Messages, calls, payouts and announcements in one place.
+        </T>
+        <Row style={{ gap: 6 }}>
+          <Button title="Preferences" icon="sliders" variant="ghost" size="sm" onPress={() => go("/settings/notifications")} />
+          <Button
+            title="Clear all"
+            icon="check-square"
+            variant="ghost"
+            size="sm"
+            loading={clearing}
+            disabled={loading || !hasNotifications}
+            onPress={() => {
+              if (Platform.OS === "web") {
+                if (window.confirm("Clear all notifications? Your chats will not be deleted.")) clearNotifications();
+                return;
+              }
+              Alert.alert(
                 "Clear all notifications?",
                 "This clears your current inbox notifications. It won’t delete chats or affect other users.",
                 [
@@ -2682,37 +2678,35 @@ export function Notifications() {
                   { text: "Clear all", style: "destructive", onPress: clearNotifications },
                 ],
               );
-              }}
-            />
-          </Row>
-        </View>
-      </Card>
+            }}
+          />
+        </Row>
+      </Row>
       {error ? <Notice error>{error}</Notice> : null}
       {clearMessage ? <Notice tone="success" title="Notifications cleared">{clearMessage}</Notice> : null}
       {announcements.length ? (
-        <View style={{ gap: 2 }}>
-          <Section title="Announcements" />
+        <SettingsGroup title="Announcements">
           {announcements.map((announcement) => (
             <Setting
               key={`announcement-${announcement.id}`}
               title={announcement.title}
-              detail={`${announcement.message} · ${announcement.tag} · ${formatTime(announcement.created_at)}`}
-              icon="bell"
+              detail={`${announcement.message} · ${formatTime(announcement.created_at)}`}
+              icon="volume-2"
             />
           ))}
-        </View>
+        </SettingsGroup>
       ) : null}
       {loading ? <LoadingCards count={4} /> : ["Today", "Yesterday", "Earlier"].map((period) => {
         const messageItems = groupedMessages.filter((item) => groupForDate(item.latest.created_at) === period);
         const callItems = calls.filter((call) => groupForDate(call.created_at) === period);
         const payoutItems = payouts.filter((payout) => groupForDate(payout.created_at) === period);
         if (!messageItems.length && !callItems.length && !payoutItems.length) return null;
-        return <View key={period} style={{ gap: 2 }}>
-          <Section title={period} />
+        return <SettingsGroup key={period} title={period}>
           {payoutItems.map((payout) => (
             <Setting
               key={`payout-${payout.id}`}
-              title={`${payout.read_at ? "" : "• "}${{
+              unread={!payout.read_at}
+              title={`${{
                 pending: "Withdrawal request received",
                 in_review: "Withdrawal under review",
                 processing: "Withdrawal processing",
@@ -2754,7 +2748,8 @@ export function Notifications() {
             const name = contact?.name || "New message";
             return <Setting
               key={`message-${item.senderPhone}`}
-              title={`${item.unreadCount ? "• " : ""}${name}${item.unreadCount > 1 ? ` · ${item.unreadCount} messages` : ""}`}
+              unread={item.unreadCount > 0}
+              title={`${name}${item.unreadCount > 1 ? ` · ${item.unreadCount} messages` : ""}`}
               detail={`${item.latest.text} · ${formatTime(item.latest.created_at)}`}
               icon="message-circle"
               onPress={() => go(`/chat/phone_${item.senderPhone.replace("+", "")}`)}
@@ -2767,8 +2762,10 @@ export function Notifications() {
             return <Setting
               key={`call-${call.id}`}
               title={label}
+              unread
+              danger={call.status === "missed"}
               detail={`${name} · ${formatTime(call.created_at)}`}
-              icon={call.call_type === "video" ? "video" : "phone"}
+              icon="phone-missed"
               onPress={() => {
                 if (auth.demoPhone) {
                   void markPhoneCallNotificationRead(call.id, auth.demoPhone)
@@ -2779,7 +2776,7 @@ export function Notifications() {
               }}
             />;
           })}
-        </View>;
+        </SettingsGroup>;
       })}
       {!loading && !groupedMessages.length && !calls.length && !payouts.length && !announcements.length && (
         <Empty
