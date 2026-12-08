@@ -397,8 +397,9 @@ function AppNavigator() {
     loading,
     authenticated,
     getIdentityToken,
+    signOut,
   } = useAuth();
-  const { identityLoading, identityLoadError, retryIdentityLoad } = useDemo();
+  const { identityLoading, identityLoadError, accountLocked, retryIdentityLoad } = useDemo();
   const pathname = usePathname();
   const incomingSessionRef = useRef("");
   const incomingSoundKeyRef = useRef("");
@@ -581,6 +582,39 @@ function AppNavigator() {
         <Text style={{ color: colors.secondary, fontSize: 14, fontFamily: fonts.regular }}>
           Loading your account…
         </Text>
+      </View>
+    );
+  }
+  if (authenticated && identityLoadError && accountLocked) {
+    return (
+      <View
+        style={{
+          flex: 1,
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 14,
+          padding: 24,
+          backgroundColor: colors.background,
+        }}
+      >
+        <Text style={{ color: colors.text, fontSize: 18, fontFamily: fonts.bold, textAlign: "center" }}>
+          This account is no longer active
+        </Text>
+        <Text style={{ color: colors.secondary, fontSize: 14, fontFamily: fonts.regular, textAlign: "center", maxWidth: 360 }}>
+          It was deleted or suspended. If you think this is a mistake, contact Aasai Talk support.
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => void signOut().then(() => router.replace("/auth/login"))}
+          style={{
+            paddingHorizontal: 24,
+            paddingVertical: 12,
+            borderRadius: radius.md,
+            backgroundColor: colors.mint,
+          }}
+        >
+          <Text style={{ color: colors.ink, fontFamily: fonts.bold }}>Log out</Text>
+        </Pressable>
       </View>
     );
   }

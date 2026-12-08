@@ -222,6 +222,8 @@ function useDemoState() {
   const identityKey = demoPhone || user?.id || null;
   const [identityLoading, setIdentityLoading] = useState(Boolean(identityKey));
   const [identityLoadError, setIdentityLoadError] = useState(false);
+  // Set when the server says this account is suspended or deleted.
+  const [accountLocked, setAccountLocked] = useState(false);
   const loadedIdentityRef = useRef<string | null>(null);
 
   const refreshUserData = useCallback(async () => {
@@ -251,6 +253,15 @@ function useDemoState() {
     setIdentityLoadError(
       profileResult.status === "rejected" ||
         hostStatusResult.status === "rejected",
+    );
+    setAccountLocked(
+      [profileResult, hostStatusResult].some(
+        (result) =>
+          result.status === "rejected" &&
+          /account is not active|account is unavailable/i.test(
+            String((result.reason as { message?: string } | undefined)?.message ?? result.reason),
+          ),
+      ),
     );
     if (profileResult.status === "fulfilled") {
       setProfile(profileResult.value ?? EMPTY_PROFILE);
@@ -598,6 +609,7 @@ function useDemoState() {
     refreshUserData,
     identityLoading,
     identityLoadError,
+    accountLocked,
     retryIdentityLoad,
     submitSafetyReport,
   };

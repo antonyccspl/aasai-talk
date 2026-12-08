@@ -1362,6 +1362,90 @@ Deno.serve(async (request) => {
       if (auditError) throw auditError;
       return reply({ ok: true });
     }
+    if (action === "complete_account_deletion") {
+      requireRole(role, ["super_admin", "support"]);
+      requirePage(pages, "Account deletions");
+      const phone = typeof body.phone === "string" ? body.phone.trim() : "";
+      if (!/^\+91\d{10}$/.test(phone))
+        throw new Error("Choose a valid account-deletion request.");
+      const { data: before, error: beforeError } = await admin
+        .from("phone_account_deletion_requests")
+        .select("phone,reason,status,requested_at,scheduled_for")
+        .eq("phone", phone)
+        .maybeSingle();
+      if (beforeError || !before) throw beforeError || new Error("Account-deletion request was not found.");
+      if (before.status !== "processing")
+        throw new Error(
+          before.status === "pending"
+            ? "Start the review before completing the deletion."
+            : "This account-deletion request is already closed.",
+        );
+
+      // 1. Lock the account and remove personal data (one transaction).
+      const { data: result, error: deleteError } = await admin.rpc(
+        "admin_complete_phone_account_deletion",
+        { input_phone: phone },
+      );
+      if (deleteError) throw deleteError;
+      const folder = typeof result?.storage_folder === "string" ? result.storage_folder : "";
+      const authUserIds = Array.isArray(result?.auth_user_ids) ? result.auth_user_ids as string[] : [];
+
+      // 2. Remove the member's files (folders are named after the phone digits).
+      const problems: string[] = [];
+      let filesRemoved = 0;
+      if (/^91\d{10}$/.test(folder)) {
+        for (const bucket of ["avatars", "host-photos", "host-verification", "moderation-media"]) {
+          const { data: files, error: listError } = await admin.storage.from(bucket).list(folder, { limit: 1000 });
+          if (listError) {
+            problems.push(`${bucket}: ${listError.message}`);
+            continue;
+          }
+          const paths = (files || []).filter((file) => file.name).map((file) => `${folder}/${file.name}`);
+          if (!paths.length) continue;
+          const { error: removeError } = await admin.storage.from(bucket).remove(paths);
+          if (removeError) problems.push(`${bucket}: ${removeError.message}`);
+          else filesRemoved += paths.length;
+        }
+      }
+
+      // 3. Delete the login, which signs the member out on every device.
+      for (const id of authUserIds) {
+        const { error: authError } = await admin.auth.admin.deleteUser(id);
+        if (authError) problems.push(`login: ${authError.message}`);
+      }
+
+      if (problems.length)
+        throw new Error(
+          `Personal data was removed and the account is locked, but some cleanup failed (${problems.join("; ")}). Run Complete deletion again.`,
+        );
+
+      const completedAt = new Date().toISOString();
+      const { error: updateError } = await admin
+        .from("phone_account_deletion_requests")
+        .update({
+          status: "completed",
+          reviewed_at: completedAt,
+          reviewed_by: user.id,
+          review_note: "Account deleted.",
+        })
+        .eq("phone", phone);
+      if (updateError) throw updateError;
+      const { error: auditError } = await admin.from("admin_audit_logs").insert({
+        admin_user_id: user.id,
+        action: "account_deletion_completed",
+        entity_type: "account_deletion_request",
+        entity_id: phone,
+        before_state: before,
+        after_state: {
+          status: "completed",
+          files_removed: filesRemoved,
+          logins_removed: authUserIds.length,
+          messages_deleted: result?.messages_deleted ?? 0,
+        },
+      });
+      if (auditError) throw auditError;
+      return reply({ ok: true, files_removed: filesRemoved, logins_removed: authUserIds.length });
+    }
     if (action === "set_user_status") { requireRole(role,["super_admin","moderator"]); requirePage(pages,"Users"); const phone=typeof body.phone === "string"?body.phone:""; const status=typeof body.status === "string"?body.status:""; if(!phone||!["active","suspended","inactive","archived"].includes(status))throw new Error("Invalid user status."); const {error}=await admin.from("phone_user_admin_status").upsert({phone,status,reason:typeof body.reason === "string"?body.reason:null,updated_by:user.id,updated_at:new Date().toISOString(),archived_at:status==="archived"?new Date().toISOString():null},{onConflict:"phone"});if(error)throw error;await admin.from("admin_audit_logs").insert({admin_user_id:user.id,action:"user_status_changed",entity_type:"phone_user",entity_id:phone,after_state:{status}});return reply({ok:true}); }
     if (action === "list_safety") {
       requireRole(role, ["super_admin", "moderator"]);
