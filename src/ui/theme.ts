@@ -109,14 +109,18 @@ export const elevation = {
 };
 
 /** Brand gradient as a style (React Native CSS gradients; web + native). */
-export const brandGradient = (dark = false): ViewStyle => {
-  const value = dark
-    ? "linear-gradient(90deg, #281221 0%, #52233b 100%)"
-    : "linear-gradient(90deg, #7c3042 0%, #b02f46 100%)";
-  return (Platform.OS === "web"
+/** A CSS linear-gradient background that works on web and native. */
+export const cssGradient = (value: string): ViewStyle =>
+  (Platform.OS === "web"
     ? { backgroundImage: value }
     : { experimental_backgroundImage: value }) as ViewStyle;
-};
+
+export const brandGradient = (dark = false): ViewStyle =>
+  cssGradient(
+    dark
+      ? "linear-gradient(90deg, #281221 0%, #52233b 100%)"
+      : "linear-gradient(90deg, #7c3042 0%, #b02f46 100%)",
+  );
 
 /** Semantic feedback colors, independent of the brand/action palette. */
 export const feedback = {

@@ -351,9 +351,9 @@ export function ZegoMedia({
 const styles = StyleSheet.create({
   media: { ...StyleSheet.absoluteFill },
   localFrame: {
-    position: "absolute", top: 140, right: 14, width: 94, height: 132, zIndex: 2,
-    borderRadius: 16, borderWidth: 2, borderColor: "rgba(255,255,255,0.82)", overflow: "hidden",
-    backgroundColor: "#111714",
+    position: "absolute", top: 84, right: 16, width: 108, height: 152, zIndex: 2,
+    borderRadius: 18, borderWidth: 2, borderColor: "rgba(255,255,255,0.35)", overflow: "hidden",
+    backgroundColor: "#1d1418",
   },
   localTexture: { width: "100%", height: "100%" },
   remote: { ...StyleSheet.absoluteFill, zIndex: 0 },

@@ -52,6 +52,7 @@ import { coins, duration, people, personFor, talkTime, useDemo } from "./store";
 import { colors as c, feedback, space } from "./theme";
 import { useLanguage } from "./language";
 import { ZegoMedia } from "./zego-media";
+import { AudioCallStage, CallControl, CallControls, CallTopBar } from "./call-stage";
 
 /**
  * WebRTC is provided by a third-party engine. Keep a media-render failure from
@@ -157,7 +158,7 @@ function CallScreenContent({
   const isMalePayer = d.profile.gender === "Male";
   const { height: viewportHeight } = useWindowDimensions();
   const directoryPerson = people.find((person) => person.id === id);
-  const p = directoryPerson
+  const basePerson = directoryPerson
     ? participantName
       ? { ...directoryPerson, name: participantName }
       : directoryPerson
@@ -199,6 +200,12 @@ function CallScreenContent({
   );
   const ringing = state === "Incoming" || state === "Ringing";
   const fullscreenVideo = video && !ringing;
+  // Connected audio and video calls use the dark full-screen layout.
+  const immersiveCall = !ringing;
+  const callTimer =
+    d.profile.gender !== "Male" || d.active?.incoming
+      ? duration(d.active?.seconds ?? 0)
+      : talkTime(remainingTalkSeconds);
   const [muted, setMuted] = useState(false);
   const [camera, setCamera] = useState(true);
   const [front, setFront] = useState(true);
@@ -259,6 +266,31 @@ function CallScreenContent({
   const mediaSessionId = /^[0-9a-f-]{36}$/.test(activeCallId)
     ? activeCallId
     : "";
+  // Hosts calling or called by members are not in the host directory, so take
+  // the other person's name and photo from the call itself.
+  const lookupSessionId = mediaSessionId || (/^[0-9a-f-]{36}$/.test(sessionId) ? sessionId : "");
+  const [counterpartInfo, setCounterpartInfo] = useState<{ name?: string; photo?: string }>({});
+  useEffect(() => {
+    if (!lookupSessionId || !auth.demoPhone) return;
+    let active = true;
+    fetchPhoneCallSummary(lookupSessionId, auth.demoPhone)
+      .then((summary) => {
+        if (!active) return;
+        setCounterpartInfo({
+          name: summary.counterpart_display_name?.trim() || undefined,
+          photo: summary.counterpart_avatar_url || undefined,
+        });
+      })
+      .catch((error) => console.warn("Unable to load call participant:", error));
+    return () => {
+      active = false;
+    };
+  }, [lookupSessionId, auth.demoPhone]);
+  const p = {
+    ...basePerson,
+    name: counterpartInfo.name || basePerson.name,
+    photo: counterpartInfo.photo || basePerson.photo,
+  };
   const attemptedSet = new Set(
     attemptedIds
       .split(",")
@@ -276,6 +308,13 @@ function CallScreenContent({
       : id.startsWith("phone_")
         ? `+${id.slice("phone_".length)}`
         : "";
+  const audioStatus = hostUnavailable
+    ? hostUnavailable === "Busy" ? "Busy on another call" : "Offline"
+    : muted
+      ? "Microphone muted"
+      : mediaStatus === "Connected"
+        ? "Connected"
+        : mediaStatus;
   const canSwitchToVideo =
     !video &&
     d.active?.status === "Connected" &&
@@ -976,8 +1015,8 @@ function CallScreenContent({
     <Shell
       title={incoming ? "Incoming call" : video ? "Video call" : "Audio call"}
       immersive
-      fullscreen={fullscreenVideo}
-      scroll={!fullscreenVideo}
+      fullscreen={immersiveCall}
+      scroll={!immersiveCall}
       skipSkeleton
       footer={
         ringing ? (
@@ -1051,104 +1090,54 @@ function CallScreenContent({
             </View>
           )
         ) : (
-          <View style={{ gap: 10 }}>
-            <Row
-              style={{
-                backgroundColor: fullscreenVideo ? "transparent" : c.surface,
-                borderColor: fullscreenVideo ? "transparent" : c.line,
-                borderWidth: fullscreenVideo ? 0 : 1,
-                borderRadius: fullscreenVideo ? 0 : 28,
-                padding: fullscreenVideo ? 0 : 10,
-                gap: fullscreenVideo ? 4 : 10,
-                justifyContent: "space-around",
-              }}
-            >
-              <IconButton
-                label="Safety options"
-                icon="shield"
-                tone={fullscreenVideo ? "dark" : "light"}
-                onPress={() => setSafetyVisible(true)}
-              />
-              {fullscreenVideo && (
-                <IconButton
-                  label={
-                    front ? "Switch to back camera" : "Switch to front camera"
-                  }
-                  icon="refresh-cw"
-                  tone="dark"
-                  onPress={() => {
-                    setCameraSwitchError("");
-                    setFront((current) => !current);
-                  }}
-                />
-              )}
-              <IconButton
-                label={muted ? "Unmute microphone" : "Mute microphone"}
-                icon={muted ? "mic-off" : "mic"}
-                active={!muted}
-                tone={fullscreenVideo ? "dark" : "light"}
-                onPress={() => setMuted(!muted)}
-              />
-              <IconButton
-                label={
-                  Platform.OS === "web"
-                    ? route === "Speaker"
-                      ? "Turn speaker off"
-                      : "Turn speaker on"
-                    : "Change audio route"
-                }
-                icon={route === "Speaker" ? "volume-2" : "headphones"}
-                active={route === "Speaker"}
-                tone={fullscreenVideo ? "dark" : "light"}
+          <CallControls>
+            {video && (
+              <CallControl
+                label="Flip"
+                icon="refresh-cw"
                 onPress={() => {
-                  const next = route !== "Speaker";
-                  setRoute(next ? "Speaker" : "Earpiece");
-                  d.setActive((current) =>
-                    current ? { ...current, speaker: next } : current,
-                  );
+                  setCameraSwitchError("");
+                  setFront((current) => !current);
                 }}
               />
-              <IconButton
-                label={
-                  video
-                    ? "Toggle camera"
-                    : canSwitchToVideo
-                      ? "Switch to video"
-                      : "Open chat"
-                }
-                icon={
-                  video
-                    ? camera
-                      ? "video"
-                      : "video-off"
-                    : canSwitchToVideo
-                      ? "video"
-                      : "message-circle"
-                }
-                active={video ? camera : undefined}
-                tone={fullscreenVideo ? "dark" : "light"}
-                onPress={() =>
-                  video
-                    ? setCamera(!camera)
-                    : canSwitchToVideo
-                      ? switchToVideo()
-                      : go(`/chat/${id}`)
-                }
+            )}
+            <CallControl
+              label={muted ? "Unmute" : "Mute"}
+              icon={muted ? "mic-off" : "mic"}
+              selected={muted}
+              onPress={() => setMuted(!muted)}
+            />
+            <CallControl
+              label="Speaker"
+              icon={route === "Speaker" ? "volume-2" : "headphones"}
+              selected={route === "Speaker"}
+              onPress={() => {
+                const next = route !== "Speaker";
+                setRoute(next ? "Speaker" : "Earpiece");
+                d.setActive((current) =>
+                  current ? { ...current, speaker: next } : current,
+                );
+              }}
+            />
+            {video ? (
+              <CallControl
+                label={camera ? "Camera" : "Camera off"}
+                icon={camera ? "video" : "video-off"}
+                selected={!camera}
+                onPress={() => setCamera(!camera)}
               />
-              <IconButton
-                label="End call"
-                icon="phone-off"
-                danger
-                tone={fullscreenVideo ? "dark" : "light"}
-                onPress={() => end()}
-              />
-            </Row>
-          </View>
+            ) : canSwitchToVideo ? (
+              <CallControl label="Video" icon="video" onPress={() => void switchToVideo()} />
+            ) : (
+              <CallControl label="Chat" icon="message-circle" onPress={() => go(`/chat/${id}`)} />
+            )}
+            <CallControl label="End" icon="phone-off" danger onPress={() => end()} />
+          </CallControls>
         )
       }
     >
-      {fullscreenVideo && <StatusBar hidden style="light" animated />}
-      {!fullscreenVideo && <Row style={{ justifyContent: "space-between", alignItems: "center" }}>
+      {immersiveCall && <StatusBar hidden={fullscreenVideo} style="light" animated />}
+      {!immersiveCall && <Row style={{ justifyContent: "space-between", alignItems: "center" }}>
         <View style={{ gap: 4 }}>
           <T mono size={11} color={c.mint} bold>
             {video ? "VIDEO CALL" : "AUDIO CALL"}
@@ -1156,54 +1145,18 @@ function CallScreenContent({
         </View>
         <Badge
           text={
-            ringing
-              ? (outgoing && d.active?.status === "Ringing"
-                ? `Contacting ${hostInitiated ? "member" : "Host"}…`
-                : state)
-              : d.profile.gender !== "Male" || d.active?.incoming
-                ? duration(d.active?.seconds ?? 0)
-                : talkTime(remainingTalkSeconds)
+            outgoing && d.active?.status === "Ringing"
+              ? `Contacting ${hostInitiated ? "member" : "Host"}…`
+              : state
           }
-          warning={!!hostUnavailable || (state !== "Connected" && !ringing)}
+          warning={!!hostUnavailable}
         />
       </Row>}
-      {!fullscreenVideo && !ringing && networkQuality !== "unknown" && (
+      {!immersiveCall && networkQuality !== "unknown" && (
         <Badge
           text={`Network ${networkQuality}`}
           warning={networkQuality === "poor" || networkQuality === "disconnected"}
         />
-      )}
-      {!fullscreenVideo && !ringing && (mediaStatus === "Reconnecting" || mediaStatus === "Reconnect failed") && (
-        <Card style={{ gap: 6 }}>
-          <T bold>{mediaStatus === "Reconnecting" ? "Reconnecting your call" : "Connection interrupted"}</T>
-          <T size={13} color={c.secondary}>
-            {mediaStatus === "Reconnecting" ? "Stay on this screen while we restore your call." : "Check your internet connection, then reconnect when you are ready."}
-          </T>
-          <Button title="Reconnect" variant="secondary" icon="refresh-cw" onPress={() => {
-            setCallError("");
-            setMediaStatus("Reconnecting");
-            setMediaRetryKey((value) => value + 1);
-          }} />
-        </Card>
-      )}
-      {!ringing && !video && videoRequestFromMe && (
-        <Notice>
-          Video request sent. Waiting for the other participant to accept.
-        </Notice>
-      )}
-      {!ringing && !video && videoRequestForMe && (
-        <Card style={{ gap: 10 }}>
-          <T bold>Switch this call to video?</T>
-          <T size={12} color={c.secondary}>
-            Video calls may use a different number of coins. You can continue or stay on audio.
-          </T>
-          <Button
-            title={actionPending ? "Accepting video…" : "Accept video"}
-            icon="video"
-            disabled={actionPending}
-            onPress={acceptVideoUpgrade}
-          />
-        </Card>
       )}
       {video && !ringing ? (
         <View
@@ -1297,19 +1250,19 @@ function CallScreenContent({
                   >
                     <View
                       style={{
-                        padding: 8,
+                        padding: 6,
                         borderRadius: 99,
-                        backgroundColor: c.successSurface,
+                        backgroundColor: "rgba(255,255,255,0.12)",
                       }}
                     >
-                      <Avatar person={p} size={callAvatarSize * 0.68} />
+                      <Avatar person={p} size={callAvatarSize * 0.8} />
                     </View>
-                    <T bold size={21}>
+                    <T bold size={22} color="#ffffff">
                       {p.name}
                     </T>
                     <T
                       size={13}
-                      color={c.secondary}
+                      color="rgba(255,255,255,0.75)"
                       style={{ textAlign: "center" }}
                     >
                       {camera ? "Waiting for their video…" : "Your camera is off"}
@@ -1319,102 +1272,17 @@ function CallScreenContent({
               />
             </CallMediaBoundary>
           )}
-          <View
-            style={{
-              position: "absolute",
-              zIndex: 3,
-              top: fullscreenVideo ? 18 : 16,
-              left: fullscreenVideo ? 18 : 16,
-            }}
-          >
-            <View
-              style={{
-                backgroundColor: "rgba(8,13,11,0.74)",
-                borderRadius: 99,
-                paddingHorizontal: 10,
-                paddingVertical: 6,
-              }}
-            >
-              <Row style={{ gap: 6 }}>
-                <View
-                  style={{
-                    width: 6,
-                    height: 6,
-                    borderRadius: 99,
-                    backgroundColor: c.mint,
-                  }}
-                />
-                <T mono size={10} color={c.mint} bold>
-                  LIVE
-                </T>
-              </Row>
-            </View>
-          </View>
           {fullscreenVideo && (
             <>
-              <View
-                pointerEvents="box-none"
-                style={{
-                  position: "absolute",
-                  zIndex: 3,
-                  top: 16,
-                  right: 16,
-                  left: 82,
-                  flexDirection: "row",
-                  alignItems: "flex-start",
-                  justifyContent: "space-between",
-                  gap: 10,
-                }}
-              >
-                <View
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    gap: 3,
-                    paddingHorizontal: 12,
-                    paddingVertical: 9,
-                    borderRadius: 18,
-                    backgroundColor: "rgba(8,13,16,0.68)",
-                    borderWidth: 1,
-                    borderColor: "rgba(255,255,255,0.16)",
-                  }}
-                >
-                  <T size={15} bold color="#ffffff" numberOfLines={1}>
-                    {p.name}
-                  </T>
-                  <T size={11} color="#d1d5db" numberOfLines={1}>
-                    {mediaStatus === "Connected" ? "Connected" : mediaStatus}
-                    {networkQuality !== "unknown"
-                      ? ` · ${networkQuality} network`
-                      : ""}
-                  </T>
-                </View>
-                <View
-                  style={{
-                    paddingHorizontal: 12,
-                    paddingVertical: 10,
-                    borderRadius: 18,
-                    backgroundColor: "rgba(8,13,16,0.68)",
-                    borderWidth: 1,
-                    borderColor: "rgba(255,255,255,0.16)",
-                  }}
-                >
-                  <T mono size={12} bold color="#ffffff">
-                    {d.profile.gender !== "Male" || d.active?.incoming
-                      ? duration(d.active?.seconds ?? 0)
-                      : talkTime(remainingTalkSeconds)}
-                  </T>
-                </View>
-              </View>
               {showVideoSafetyReminder && (
                 <View
                   accessibilityLiveRegion="polite"
                   style={{
                     position: "absolute",
                     zIndex: 3,
-                    top: 82,
-                    left: 18,
-                    right: 18,
+                    top: 84,
+                    left: 16,
+                    right: 140,
                     flexDirection: "row",
                     alignItems: "center",
                     gap: 8,
@@ -1563,6 +1431,68 @@ function CallScreenContent({
             </View>
           </View>}
         </View>
+      ) : !ringing ? (
+        <AudioCallStage
+          person={p}
+          status={audioStatus}
+          network={networkQuality}
+          speaking={mediaStatus === "Connected" && !muted}
+        >
+          {mediaSessionId && auth.demoPhone && (
+            <CallMediaBoundary key={`${mediaSessionId}-${mediaRetryKey}`} onFailure={onMediaError}>
+              <ZegoMedia
+                sessionId={mediaSessionId}
+                phone={auth.demoPhone}
+                video={false}
+                muted={muted}
+                camera={false}
+                front
+                speaker={route === "Speaker"}
+                onStatus={onMediaStatus}
+                onNetworkQuality={onMediaNetworkQuality}
+                onError={onMediaError}
+                onSafetyViolation={onMediaSafetyViolation}
+              />
+            </CallMediaBoundary>
+          )}
+          <View style={{ width: "100%", maxWidth: 420, gap: 10 }}>
+          {!fullscreenVideo && !ringing && (mediaStatus === "Reconnecting" || mediaStatus === "Reconnect failed") && (
+            <Card style={{ gap: 6 }}>
+              <T bold>{mediaStatus === "Reconnecting" ? "Reconnecting your call" : "Connection interrupted"}</T>
+              <T size={13} color={c.secondary}>
+                {mediaStatus === "Reconnecting" ? "Stay on this screen while we restore your call." : "Check your internet connection, then reconnect when you are ready."}
+              </T>
+              <Button title="Reconnect" variant="secondary" icon="refresh-cw" onPress={() => {
+                setCallError("");
+                setMediaStatus("Reconnecting");
+                setMediaRetryKey((value) => value + 1);
+              }} />
+            </Card>
+          )}
+          {!ringing && !video && videoRequestFromMe && (
+            <Notice>
+              Video request sent. Waiting for the other participant to accept.
+            </Notice>
+          )}
+          {!ringing && !video && videoRequestForMe && (
+            <Card style={{ gap: 10 }}>
+              <T bold>Switch this call to video?</T>
+              <T size={12} color={c.secondary}>
+                Video calls may use a different number of coins. You can continue or stay on audio.
+              </T>
+              <Button
+                title={actionPending ? "Accepting video…" : "Accept video"}
+                icon="video"
+                disabled={actionPending}
+                onPress={acceptVideoUpgrade}
+              />
+            </Card>
+          )}
+            {soundError ? <Notice tone="warning" title="Your browser paused call sound">{soundError}</Notice> : null}
+            {safetyConfirmation ? <Notice tone="success" title="Report received">{safetyConfirmation}</Notice> : null}
+            {callError ? <Notice error>{callError}</Notice> : null}
+          </View>
+        </AudioCallStage>
       ) : (
         <View
           style={{
@@ -1644,8 +1574,7 @@ function CallScreenContent({
           </T>
         </View>
       )}
-      {!ringing && !video && <Wave />}
-      {!fullscreenVideo && soundError ? (
+      {!immersiveCall && soundError ? (
         <>
           <Notice tone="warning" title="Your browser paused call sound">{soundError}</Notice>
           {Platform.OS === "web" && ringing && !actionPending ? (
@@ -1657,16 +1586,26 @@ function CallScreenContent({
           ) : null}
         </>
       ) : null}
-      {!fullscreenVideo && safetyConfirmation ? <Notice tone="success" title="Report received">{safetyConfirmation}</Notice> : null}
-      {!fullscreenVideo && (blocked || conflict) ? (
+      {!immersiveCall && safetyConfirmation ? <Notice tone="success" title="Report received">{safetyConfirmation}</Notice> : null}
+      {!immersiveCall && (blocked || conflict) ? (
         <Notice error>
           {blocked
             ? "This person is blocked. Unblock them from their profile before calling."
             : "You already have an ongoing call. Return to that call to end it first."}
         </Notice>
-      ) : !fullscreenVideo && callError ? (
+      ) : !immersiveCall && callError ? (
         <Notice error>{callError}</Notice>
       ) : null}
+      {immersiveCall && (
+        <CallTopBar
+          person={p}
+          showPerson={video}
+          label={video ? (mediaStatus === "Connected" ? "Video call" : mediaStatus) : "Audio call"}
+          timer={callTimer}
+          network={networkQuality}
+          onSafety={() => setSafetyVisible(true)}
+        />
+      )}
       <Modal
         transparent
         visible={policyViolation}

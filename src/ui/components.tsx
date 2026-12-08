@@ -46,6 +46,7 @@ import {
 import {
   breakpoints,
   colors as c,
+  cssGradient,
   elevation,
   feedback,
   type FeedbackTone,
@@ -1583,7 +1584,7 @@ export function Shell({
         <View
           style={
             fullscreen
-              ? [s.immersiveFooter, { paddingBottom: Math.max(insets.bottom, space.md) }]
+              ? [s.immersiveFooter, cssGradient("linear-gradient(0deg, rgba(0,0,0,0.78) 0%, rgba(0,0,0,0.45) 60%, rgba(0,0,0,0) 100%)"), { paddingBottom: Math.max(insets.bottom, space.lg) }]
               : [s.footer, { paddingBottom: Math.max(insets.bottom, space.lg) }]
           }
         >
@@ -1853,9 +1854,8 @@ export const s = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    padding: space.md,
-    backgroundColor: "rgba(8,13,16,0.78)",
-    borderTopWidth: 1,
-    borderTopColor: "rgba(255,255,255,0.12)",
+    paddingHorizontal: space.md,
+    paddingTop: 40,
+    backgroundColor: "transparent",
   },
 });
