@@ -1,50 +1,61 @@
-import {
-    fetchHostCurrentSlabs,
-    type HostCurrentSlab,
-} from "@/data/host-metrics";
-import { formatLastSeen } from "@/data/directory";
 import { useAuth } from "@/data/auth";
-import {
-    fetchHostCallAvailability,
-    setHostCallAvailability,
-} from "@/data/host-presence";
 import { prepareCallAudio } from "@/data/call-sounds";
+import { formatLastSeen } from "@/data/directory";
+import {
+  fetchHostCallAvailability,
+  setHostCallAvailability,
+} from "@/data/host-presence";
+import { callCoinsPerMinute } from "@/data/pricing";
 import { usePhoneHostCallCapabilities } from "@/hooks/use-phone-host-call-capabilities";
 import { Feather, FontAwesome6 } from "@expo/vector-icons";
-import { router } from "expo-router";
-import React, { useEffect, useRef, useState } from "react";
+import * as Haptics from "expo-haptics";
+import { router, usePathname } from "expo-router";
+import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import {
-    Animated,
-    Image,
-    Keyboard,
-    KeyboardAvoidingView,
-    Platform,
-    Pressable,
-    RefreshControl,
-    ScrollView,
-    StyleSheet,
-    Switch,
-    Text,
-    TextInput,
-    TextStyle,
-    useWindowDimensions,
-    View,
-    Vibration,
-    ViewStyle,
+  ActivityIndicator,
+  Image,
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  type PressableStateCallbackType,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  type TextStyle,
+  useWindowDimensions,
+  View,
+  type ViewStyle,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { BrandGradient } from "./brand-gradient";
 import { useLanguage } from "./language";
 import {
-    coins,
-    duration,
-    getEffectivePresenceStatus,
-    Person,
-    personFor,
-    talkTime,
-    useDemo,
+  coins,
+  duration,
+  getEffectivePresenceStatus,
+  Person,
+  personFor,
+  talkTime,
+  useDemo,
 } from "./store";
-import { colors as c, fonts, feedback, type FeedbackTone } from "./theme";
+import {
+  breakpoints,
+  colors as c,
+  elevation,
+  feedback,
+  type FeedbackTone,
+  fonts,
+  radius,
+  space,
+  touch,
+  type as typeStyles,
+  type TypeStyle,
+} from "./theme";
+
 export type IconName = React.ComponentProps<typeof Feather>["name"];
 export const go = (path: string) => router.push(path as never);
 /** Return to the screen the member actually came from, with a safe fallback for direct links. */
@@ -55,21 +66,54 @@ export const back = (fallback = "/explore") => {
   }
   router.replace(fallback as never);
 };
-/** Brief native acknowledgement for deliberate controls; web keeps visual feedback only. */
-const pressFeedback = () => {
-  if (Platform.OS !== "web") Vibration.vibrate(8);
-};
+
+/** Haptic acknowledgement for deliberate controls on phones; none on web. */
+export function haptic(kind: "light" | "selection" | "success" | "warning" = "light") {
+  if (Platform.OS === "web") return;
+  const run =
+    kind === "selection"
+      ? Haptics.selectionAsync()
+      : kind === "success"
+        ? Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+        : kind === "warning"
+          ? Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning)
+          : Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  void run.catch(() => undefined);
+}
+
+type InteractionState = PressableStateCallbackType & { hovered?: boolean; focused?: boolean };
+/** Web pointer cursor for anything pressable. */
+const pointer: ViewStyle = Platform.OS === "web" ? ({ cursor: "pointer" } as ViewStyle) : {};
+
+/** Screen-size information shared by layouts. */
+export function useLayout() {
+  const { width } = useWindowDimensions();
+  return {
+    width,
+    isDesktop: width >= breakpoints.desktop,
+    isTablet: width >= breakpoints.tablet,
+  };
+}
+
 export function presenceText(status: string) {
   if (status === "Available") return "Available";
   if (status === "Busy") return "On a call";
   return "Away";
 }
+/** Presence colour: green available, amber busy, grey away/offline. */
+export function presenceColor(status: string) {
+  if (status === "Available") return c.success;
+  if (status === "Busy") return c.warning;
+  return c.offline;
+}
+
 export function T({
   children,
-  size = 14,
+  size,
   color = c.text,
   bold,
   mono,
+  variant,
   style,
   ...rest
 }: {
@@ -78,20 +122,26 @@ export function T({
   color?: string;
   bold?: boolean;
   mono?: boolean;
+  /** Named text style from the type scale. `size`/`bold` still override it. */
+  variant?: TypeStyle;
   style?: TextStyle;
 } & Omit<React.ComponentProps<typeof Text>, "style">) {
   const { translate, usesIndicScript } = useLanguage();
   const displayedChildren = typeof children === "string" ? translate(children) : children;
+  const base = variant ? typeStyles[variant] : typeStyles.body;
+  const fontSize = size ?? (variant ? base.fontSize : 14);
+  const fontFamily = mono ? fonts.mono : bold ? fonts.bold : variant ? base.fontFamily : fonts.regular;
   return (
     <Text
       {...rest}
       style={[
         {
           // Figtree does not contain Tamil glyphs; use the platform's Indic font
-          // fallback for Tamil while retaining the existing brand typeface in English.
-          fontFamily: usesIndicScript ? undefined : mono ? fonts.mono : bold ? fonts.bold : fonts.regular,
-          fontSize: size,
-          lineHeight: size * 1.45,
+          // fallback for Tamil while retaining the brand typeface in English.
+          fontFamily: usesIndicScript ? undefined : fontFamily,
+          fontWeight: usesIndicScript && (bold || mono) ? "700" : undefined,
+          fontSize,
+          lineHeight: size === undefined && variant ? base.lineHeight : Math.round(fontSize * 1.42),
           color,
         },
         style,
@@ -124,22 +174,12 @@ export function AasaiTalkMark({ size = 32 }: { size?: number }) {
 }
 export function CoinStack({ size = 28 }: { size?: number }) {
   return (
-    <FontAwesome6
-      name="coins"
-      size={size}
-      color="#e7b84f"
-      accessibilityLabel="Coins"
-    />
+    <FontAwesome6 name="coins" size={size} color={c.coin} accessibilityLabel="Coins" />
   );
 }
-export function DiamondMark({ size = 14, color = "#5de6e7" }: { size?: number; color?: string }) {
+export function DiamondMark({ size = 14, color = c.mint }: { size?: number; color?: string }) {
   return (
-    <FontAwesome6
-      name="heart"
-      size={size}
-      color={color}
-      accessibilityLabel="Heart"
-    />
+    <FontAwesome6 name="heart" size={size} color={color} accessibilityLabel="Heart" />
   );
 }
 export function Row({
@@ -151,68 +191,93 @@ export function Row({
 }) {
   return <View style={[s.row, style]}>{children}</View>;
 }
+/** Flat surface with a hairline border. Use `raised` only for floating content. */
 export function Card({
   children,
   style,
+  raised,
 }: {
   children: React.ReactNode;
   style?: ViewStyle;
+  raised?: boolean;
 }) {
-  return (
-    <View style={[s.card, style]}>{children}</View>
-  );
+  return <View style={[s.card, raised && elevation.md, style]}>{children}</View>;
 }
+
+type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
 export function Button({
   title,
   onPress,
   icon,
   variant = "primary",
+  size = "md",
+  loading = false,
   disabled,
   style,
 }: {
   title: string;
   onPress: () => void;
   icon?: IconName;
-  variant?: "primary" | "secondary" | "danger";
+  variant?: ButtonVariant;
+  size?: "sm" | "md" | "lg";
+  /** Shows a spinner and blocks presses while an action is running. */
+  loading?: boolean;
   disabled?: boolean;
   style?: ViewStyle;
 }) {
-  const color =
-    variant === "primary" || variant === "danger" ? c.ink : c.text;
+  const inactive = Boolean(disabled || loading);
+  const filled = variant === "primary" || variant === "danger";
+  const color = filled ? c.ink : variant === "ghost" ? c.mint : c.text;
+  const height = size === "sm" ? 40 : size === "lg" ? 56 : 50;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      disabled={disabled}
+      accessibilityState={{ disabled: inactive, busy: loading }}
+      disabled={inactive}
       onPress={() => {
-        pressFeedback();
+        haptic();
         onPress();
       }}
-      style={({ pressed }) => [
-        s.button,
-        {
-          backgroundColor:
-            variant === "primary"
-              ? c.mint
-              : variant === "danger"
-                ? c.danger
-                : c.low,
-          borderWidth: variant === "secondary" ? 1.5 : 0,
-          borderColor: variant === "secondary" ? c.line : "transparent",
-          opacity: disabled ? 0.42 : pressed ? 0.8 : 1,
-          transform: [{ scale: pressed && !disabled ? 0.985 : 1 }],
-          shadowColor: variant === "primary" ? c.mint : c.deep,
-          shadowOpacity: variant === "primary" ? 0.28 : 0.08,
-          shadowRadius: variant === "primary" ? 18 : 14,
-          shadowOffset: { width: 0, height: 12 },
-          elevation: variant === "primary" ? 10 : 3,
-        },
-        style,
-      ]}
+      style={(state) => {
+        const { pressed, hovered } = state as InteractionState;
+        return [
+          s.button,
+          pointer,
+          {
+            minHeight: height,
+            paddingHorizontal: size === "sm" ? 14 : 18,
+            borderRadius: size === "sm" ? radius.sm : radius.md,
+            backgroundColor:
+              variant === "primary"
+                ? c.mint
+                : variant === "danger"
+                  ? c.danger
+                  : variant === "ghost"
+                    ? hovered || pressed ? c.high : "transparent"
+                    : hovered || pressed ? c.surface : c.low,
+            borderWidth: variant === "secondary" ? 1 : 0,
+            borderColor: c.line,
+            opacity: disabled ? 0.45 : pressed ? 0.88 : 1,
+            transform: [{ scale: pressed && !inactive ? 0.98 : 1 }],
+          },
+          variant === "primary" && !disabled && elevation.sm,
+          filled && hovered && !inactive && ({ filter: "brightness(1.06)" } as ViewStyle),
+          style,
+        ];
+      }}
     >
       {variant === "primary" && <BrandGradient />}
-      {icon && <Icon name={icon} color={color} size={20} />}
-      <T bold size={16} color={color} style={{ flexShrink: 1, textAlign: "center" }}>
+      {loading ? (
+        <ActivityIndicator size="small" color={color} />
+      ) : icon ? (
+        <Icon name={icon} color={color} size={size === "sm" ? 16 : 19} />
+      ) : null}
+      <T
+        bold
+        size={size === "sm" ? 14 : 16}
+        color={color}
+        style={{ flexShrink: 1, textAlign: "center" }}
+      >
         {title}
       </T>
     </Pressable>
@@ -225,6 +290,7 @@ export function IconButton({
   active,
   danger,
   tone = "light",
+  plain = false,
 }: {
   icon: IconName;
   label: string;
@@ -232,6 +298,8 @@ export function IconButton({
   active?: boolean;
   danger?: boolean;
   tone?: "light" | "dark";
+  /** Borderless icon, for app bars. */
+  plain?: boolean;
 }) {
   const dark = tone === "dark";
   return (
@@ -239,60 +307,42 @@ export function IconButton({
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ selected: active }}
+      hitSlop={4}
       onPress={() => {
-        pressFeedback();
+        haptic();
         onPress();
       }}
-      style={({ pressed }) => [
-        s.iconButton,
-        {
-          opacity: pressed ? 0.7 : 1,
-          backgroundColor: danger
-            ? dark
-              ? "rgba(190,48,71,0.38)"
-              : c.errorSurface
-            : dark
-              ? active
-                ? "rgba(33,150,115,0.3)"
-                : "rgba(18,23,26,0.78)"
-              : active
-                ? c.high
-                : c.low,
-          borderWidth: 1.5,
-          borderColor: dark
-            ? danger
-              ? "rgba(255,120,140,0.65)"
-              : active
-                ? "rgba(93,220,173,0.8)"
-                : "rgba(255,255,255,0.2)"
-            : danger
-              ? c.error
-              : active
-                ? c.mint
-                : c.line,
-          transform: [{ scale: pressed ? 0.94 : 1 }],
-          shadowColor: dark ? "#000000" : danger || active ? c.mint : c.deep,
-          shadowOpacity: dark ? 0.18 : danger || active ? 0.14 : 0.06,
-          shadowRadius: 12,
-          shadowOffset: { width: 0, height: 6 },
-          elevation: dark ? 4 : danger || active ? 3 : 1,
-        },
-      ]}
+      style={(state) => {
+        const { pressed, hovered } = state as InteractionState;
+        return [
+          s.iconButton,
+          pointer,
+          {
+            backgroundColor: danger
+              ? dark ? "rgba(190,48,71,0.45)" : c.errorSurface
+              : dark
+                ? active ? "rgba(33,150,115,0.35)" : "rgba(255,255,255,0.14)"
+                : active
+                  ? c.high
+                  : plain
+                    ? hovered || pressed ? c.high : "transparent"
+                    : hovered || pressed ? c.surface : c.low,
+            borderWidth: plain && !active && !danger ? 0 : 1,
+            borderColor: dark
+              ? danger ? "rgba(255,120,140,0.6)" : active ? "rgba(93,220,173,0.7)" : "rgba(255,255,255,0.18)"
+              : danger ? c.error : active ? c.mint : c.line,
+            transform: [{ scale: pressed ? 0.94 : 1 }],
+          },
+        ];
+      }}
     >
       <Icon
         name={icon}
+        size={20}
         color={
           dark
-            ? danger
-              ? "#ff8a9b"
-              : active
-                ? "#75e0b3"
-                : "#ffffff"
-            : danger
-              ? c.danger
-              : active
-                ? c.mint
-                : c.text
+            ? danger ? "#ff9aa9" : active ? "#7fe3b9" : "#ffffff"
+            : danger ? c.danger : active ? c.mint : c.text
         }
       />
     </Pressable>
@@ -313,25 +363,36 @@ export function Chip({
     <Pressable
       accessibilityRole={onPress ? "button" : undefined}
       accessibilityState={{ selected }}
-      onPress={onPress}
-      style={[
-        s.chip,
-        {
-          backgroundColor: selected ? c.mint : onPress ? c.low : c.high,
-          borderWidth: onPress ? 1.5 : 0,
-          borderColor: selected ? c.mint : c.line,
-          minHeight: onPress ? (compact ? 34 : 40) : 24,
-          paddingHorizontal: compact ? 11 : 12,
-          paddingVertical: compact ? 3 : 4,
-          // Prevent a chip in a horizontal ScrollView from being stretched to
-          // the height of its surrounding screen on web.
-          alignSelf: "center",
-          flexGrow: 0,
-          flexShrink: 0,
-        },
-      ]}
+      disabled={!onPress}
+      onPress={() => {
+        haptic("selection");
+        onPress?.();
+      }}
+      style={(state) => {
+        const { hovered } = state as InteractionState;
+        return [
+          s.chip,
+          onPress && pointer,
+          {
+            backgroundColor: selected ? c.text : onPress ? (hovered ? c.surface : c.low) : c.high,
+            borderWidth: onPress ? 1 : 0,
+            borderColor: selected ? c.text : c.line,
+            minHeight: onPress ? (compact ? 34 : 38) : 24,
+            paddingHorizontal: onPress ? (compact ? 12 : 14) : 10,
+            // Prevent a chip in a horizontal ScrollView from being stretched to
+            // the height of its surrounding screen on web.
+            alignSelf: "center",
+            flexGrow: 0,
+            flexShrink: 0,
+          },
+        ];
+      }}
     >
-      <T size={onPress ? (compact ? 12 : 13.5) : 12.5} mono color={selected ? c.ink : c.secondary}>
+      <T
+        size={onPress ? 13 : 12}
+        mono={Boolean(selected)}
+        color={selected ? c.ink : c.secondary}
+      >
         {title}
       </T>
     </Pressable>
@@ -353,20 +414,19 @@ export function Chips({
       horizontal
       showsHorizontalScrollIndicator={false}
       // React Native Web stretches children on the cross axis inside a
-      // horizontal ScrollView unless we explicitly size and center the row.
-      // Keep all filter/status tabs compact and consistently pill-shaped.
+      // horizontal ScrollView unless the row is explicitly sized and centred.
       style={{
         width: "100%",
-        height: compact ? 38 : 48,
+        height: compact ? 40 : 46,
         flexGrow: 0,
         flexShrink: 0,
         alignSelf: "flex-start",
       }}
       contentContainerStyle={{
         alignItems: "center",
-        gap: compact ? 7 : 8,
-        paddingVertical: compact ? 2 : 4,
-        paddingRight: compact ? 10 : 0,
+        gap: space.sm,
+        paddingVertical: 2,
+        paddingRight: space.md,
       }}
     >
       {items.map((item) => (
@@ -415,9 +475,7 @@ export function Avatar({
       style={{
         width: size,
         height: size,
-        borderRadius: square ? 20 : size / 2,
-        // Directory records may contain older green accent colors. Avatars are
-        // deliberately theme-owned so every profile stays in the Aasai palette.
+        borderRadius: square ? Math.min(radius.lg, size * 0.28) : size / 2,
         backgroundColor: c.high,
         alignItems: "center",
         justifyContent: "center",
@@ -432,17 +490,20 @@ export function Avatar({
           onError={() => setFailed(true)}
         />
       ) : (
-        <T size={size * 0.32} bold color={c.mint}>
-          {avatarName
-            .split(" ")
-            .map((x) => x[0])
-            .join("")
-            .toUpperCase() || "M"}
+        <T size={size * 0.34} bold color={c.mint}>
+          {initialsOf(avatarName) || "M"}
         </T>
       )}
     </View>
   );
 }
+export const initialsOf = (name: string) =>
+  name
+    .split(" ")
+    .map((part) => part[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
 export function Badge({ text, warning, tone }: { text: string; warning?: boolean; tone?: FeedbackTone }) {
   const palette = feedback[tone ?? (warning ? "warning" : "success")];
   return (
@@ -451,19 +512,12 @@ export function Badge({ text, warning, tone }: { text: string; warning?: boolean
         gap: 6,
         alignSelf: "flex-start",
         backgroundColor: palette.background,
-        borderRadius: 99,
-        paddingHorizontal: 12,
-        paddingVertical: 6,
+        borderRadius: radius.pill,
+        paddingHorizontal: 10,
+        paddingVertical: 4,
       }}
     >
-      <View
-        style={{
-          width: 7,
-          height: 7,
-          borderRadius: 4,
-          backgroundColor: palette.accent,
-        }}
-      />
+      <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: palette.accent }} />
       <T mono size={11} color={palette.accent}>
         {text}
       </T>
@@ -476,55 +530,80 @@ export function Field({
   onChange,
   placeholder,
   error,
+  hint,
+  prefix,
   multiline,
   numeric,
   secure,
+  maxLength,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
   error?: string;
+  /** Helper text shown under the field when there is no error. */
+  hint?: string;
+  /** Fixed text before the input, e.g. "+91". */
+  prefix?: string;
   multiline?: boolean;
   numeric?: boolean;
   secure?: boolean;
+  maxLength?: number;
 }) {
   const { translate } = useLanguage();
   const [focused, setFocused] = useState(false);
   return (
-    <View style={{ gap: 7 }}>
-      <T size={13} color={c.secondary}>
+    <View style={{ gap: 6 }}>
+      <T variant="label" color={c.secondary}>
         {String(label)}
       </T>
-      <TextInput
-        accessibilityLabel={translate(label)}
-        value={value}
-        onChangeText={onChange}
-        placeholder={placeholder ? translate(placeholder) : undefined}
-        placeholderTextColor={c.muted}
-        secureTextEntry={secure}
-        keyboardType={numeric ? "number-pad" : "default"}
-        multiline={multiline}
-        autoCapitalize={
-          secure || /username|code|email/i.test(label) ? "none" : "sentences"
-        }
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
+      <View
         style={[
-          s.input,
+          s.inputWrap,
           {
-            minHeight: multiline ? 92 : 58,
+            minHeight: multiline ? 96 : 52,
+            alignItems: multiline ? "flex-start" : "center",
             borderColor: error ? c.error : focused ? c.mint : c.line,
-            backgroundColor: c.surface,
-            color: c.text,
-            boxShadow: "none",
+            backgroundColor: focused ? c.low : c.surface,
           },
+          focused && Platform.OS === "web" && ({ boxShadow: `0 0 0 3px ${c.focus}` } as ViewStyle),
         ]}
-      />
+      >
+        {prefix ? (
+          <View style={s.prefix}>
+            <T bold size={15} color={c.text}>{prefix}</T>
+          </View>
+        ) : null}
+        <TextInput
+          accessibilityLabel={translate(label)}
+          value={value}
+          onChangeText={onChange}
+          placeholder={placeholder ? translate(placeholder) : undefined}
+          placeholderTextColor={c.muted}
+          secureTextEntry={secure}
+          keyboardType={numeric ? "number-pad" : "default"}
+          multiline={multiline}
+          maxLength={maxLength}
+          autoCapitalize={
+            secure || /username|code|email/i.test(label) ? "none" : "sentences"
+          }
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          style={[
+            s.input,
+            { minHeight: multiline ? 92 : 48, textAlignVertical: multiline ? "top" : "center" },
+            Platform.OS === "web" && ({ outlineStyle: "none" } as unknown as TextStyle),
+          ]}
+        />
+      </View>
       {error ? (
-        <T size={12} color={c.error}>
-          {String(error)}
-        </T>
+        <Row style={{ gap: 6 }}>
+          <Icon name="alert-circle" size={14} color={c.error} />
+          <T size={12} color={c.error} style={{ flex: 1 }}>{String(error)}</T>
+        </Row>
+      ) : hint ? (
+        <T variant="caption" color={c.muted}>{hint}</T>
       ) : null}
     </View>
   );
@@ -541,8 +620,8 @@ export function Section({
   onPress?: () => void;
 }) {
   return (
-    <Row style={{ justifyContent: "space-between", marginTop: 8, alignItems: "center" }}>
-      <T size={17} bold numberOfLines={2} style={{ flex: 1, flexShrink: 1 }}>
+    <Row style={{ justifyContent: "space-between", marginTop: space.sm, alignItems: "center" }}>
+      <T variant="headline" numberOfLines={2} style={{ flex: 1, flexShrink: 1 }}>
         {title}
       </T>
       {action && (
@@ -550,32 +629,64 @@ export function Section({
           onPress={onPress}
           accessibilityLabel={action}
           accessibilityRole="button"
-          style={{
-            minHeight: 38,
-            minWidth: actionIcon ? 38 : undefined,
-            paddingHorizontal: actionIcon ? 0 : 12,
-            borderRadius: 12,
-            backgroundColor: c.low,
-            borderWidth: 1,
-            borderColor: c.line,
-            justifyContent: "center",
-            alignItems: "center",
-            shadowColor: c.deep,
-            shadowOpacity: 0.05,
-            shadowRadius: 8,
-            shadowOffset: { width: 0, height: 4 },
+          style={(state) => {
+            const { hovered, pressed } = state as InteractionState;
+            return [
+              pointer,
+              {
+                minHeight: 36,
+                paddingHorizontal: 12,
+                borderRadius: radius.pill,
+                flexDirection: "row",
+                gap: 6,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: hovered || pressed ? c.high : c.low,
+                borderWidth: 1,
+                borderColor: c.line,
+              },
+            ];
           }}
         >
-          {actionIcon ? (
-            <Icon name={actionIcon} size={18} color={c.mint} />
-          ) : (
-            <T size={11} mono color={c.mint}>
-              {action}
-            </T>
-          )}
+          {actionIcon ? <Icon name={actionIcon} size={15} color={c.mint} /> : null}
+          <T mono size={12} color={c.mint}>{action}</T>
         </Pressable>
       )}
     </Row>
+  );
+}
+
+/** Rows inside a SettingsGroup render as one grouped list with dividers. */
+const GroupContext = createContext(false);
+export function SettingsGroup({
+  title,
+  children,
+  footer,
+}: {
+  title?: string;
+  children: React.ReactNode;
+  footer?: string;
+}) {
+  const rows = React.Children.toArray(children).filter(Boolean);
+  return (
+    <View style={{ gap: space.sm }}>
+      {title ? (
+        <T variant="label" color={c.muted} style={{ textTransform: "uppercase", letterSpacing: 0.6, paddingHorizontal: 4 }}>
+          {title}
+        </T>
+      ) : null}
+      <View style={s.group}>
+        <GroupContext.Provider value>
+          {rows.map((row, index) => (
+            <React.Fragment key={index}>
+              {index > 0 && <View style={s.divider} />}
+              {row}
+            </React.Fragment>
+          ))}
+        </GroupContext.Provider>
+      </View>
+      {footer ? <T variant="caption" color={c.muted} style={{ paddingHorizontal: 4 }}>{footer}</T> : null}
+    </View>
   );
 }
 export function Setting({
@@ -585,6 +696,7 @@ export function Setting({
   onPress,
   value,
   onToggle,
+  danger,
 }: {
   title: string;
   detail?: string;
@@ -592,34 +704,36 @@ export function Setting({
   onPress?: () => void;
   value?: boolean;
   onToggle?: (v: boolean) => void;
+  danger?: boolean;
 }) {
+  const grouped = useContext(GroupContext);
+  const tint = danger ? c.danger : c.mint;
   return (
     <Pressable
       onPress={onPress}
+      disabled={!onPress && !onToggle}
       accessibilityRole={onPress ? "button" : undefined}
-      style={({ pressed }) => [
-        s.setting,
-        {
-          backgroundColor: pressed && onPress ? c.surface : c.low,
-          borderColor: pressed && onPress ? c.mint : c.line,
-          transform: [{ scale: pressed && onPress ? 0.995 : 1 }],
-          shadowColor: "#20112f",
-          shadowOpacity: onPress ? 0.08 : 0,
-          shadowRadius: 16,
-          shadowOffset: { width: 0, height: 8 },
-          elevation: onPress ? 3 : 1,
-        },
-      ]}
+      style={(state) => {
+        const { pressed, hovered } = state as InteractionState;
+        const active = Boolean(onPress) && (pressed || hovered);
+        return [
+          s.setting,
+          onPress && pointer,
+          grouped
+            ? { borderWidth: 0, borderRadius: 0, backgroundColor: active ? c.surface : "transparent" }
+            : { backgroundColor: active ? c.surface : c.low },
+        ];
+      }}
     >
-      <View style={{ width: 36, height: 36, borderRadius: 12, backgroundColor: c.high, alignItems: "center", justifyContent: "center" }}>
-        <Icon name={icon} color={c.mint} size={18} />
+      <View style={[s.settingIcon, { backgroundColor: danger ? c.errorSurface : c.high }]}>
+        <Icon name={icon} color={tint} size={17} />
       </View>
-      <View style={{ flex: 1 }}>
-        <T bold size={14}>
+      <View style={{ flex: 1, gap: 1 }}>
+        <T size={15} bold={false} mono color={danger ? c.danger : c.text}>
           {title}
         </T>
         {detail && (
-          <T size={12} color={c.muted}>
+          <T size={12.5} color={c.muted}>
             {detail}
           </T>
         )}
@@ -628,12 +742,16 @@ export function Setting({
         <Switch
           accessibilityLabel={title}
           value={value}
-          onValueChange={onToggle}
-          trackColor={{ false: c.line, true: c.mint }}
-          thumbColor={value ? c.ink : c.text}
+          onValueChange={(next) => {
+            haptic("selection");
+            onToggle(next);
+          }}
+          trackColor={{ false: c.highest, true: c.mint }}
+          thumbColor={c.low}
+          {...(Platform.OS === "web" ? { activeThumbColor: c.low } : {})}
         />
       ) : onPress ? (
-        <Icon name="chevron-right" size={18} color={c.secondary} />
+        <Icon name="chevron-right" size={18} color={c.muted} />
       ) : null}
     </Pressable>
   );
@@ -654,18 +772,18 @@ export function Notice({
       accessibilityRole={kind === "error" ? "alert" : undefined}
       accessibilityLiveRegion={kind === "error" ? "assertive" : "polite"}
       style={{
-        flexDirection: "row", alignItems: "flex-start", gap: 12,
+        flexDirection: "row", alignItems: "flex-start", gap: space.md,
         backgroundColor: palette.background, borderColor: palette.border,
-        borderWidth: 1, borderRadius: 14, padding: 16, width: "100%",
+        borderWidth: 1, borderRadius: radius.md, padding: 14, width: "100%",
       }}
     >
       <View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-        style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: palette.iconBackground, alignItems: "center", justifyContent: "center" }}>
-        <Icon name={palette.icon} size={18} color={palette.accent} />
+        style={{ width: 30, height: 30, borderRadius: radius.sm, backgroundColor: palette.iconBackground, alignItems: "center", justifyContent: "center" }}>
+        <Icon name={palette.icon} size={16} color={palette.accent} />
       </View>
-      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
         <T bold size={14} color={palette.accent}>{title ?? palette.label}</T>
-        <T size={13} color={palette.text} style={{ lineHeight: 20 }}>{children}</T>
+        <T size={13} color={palette.text} style={{ lineHeight: 19 }}>{children}</T>
       </View>
     </View>
   );
@@ -684,37 +802,26 @@ export function Empty({
   onPress?: () => void;
 }) {
   return (
-    <View style={{ paddingVertical: 50, alignItems: "center", gap: 16 }}>
-      <View style={[s.emptyIcon, { backgroundColor: c.high }]}>
-        <Icon name={icon} size={32} color={c.mint} />
+    <View style={{ paddingVertical: 48, paddingHorizontal: space.lg, alignItems: "center", gap: space.md }}>
+      <View style={s.emptyIcon}>
+        <Icon name={icon} size={28} color={c.mint} />
       </View>
-      <T bold size={22} style={{ textAlign: "center" }}>
+      <T variant="title" style={{ textAlign: "center" }}>
         {title}
       </T>
-      <T color={c.secondary} style={{ textAlign: "center", maxWidth: 310 }}>
+      <T variant="callout" color={c.secondary} style={{ textAlign: "center", maxWidth: 320 }}>
         {message}
       </T>
-      {action && onPress && <Button title={action} onPress={onPress} />}
+      {action && onPress && <Button title={action} onPress={onPress} style={{ marginTop: space.sm, minWidth: 180 }} />}
     </View>
   );
 }
 /** Lightweight placeholders for network-backed lists. */
 export function LoadingCards({ count = 3 }: { count?: number }) {
   return (
-    <View accessibilityLabel="Loading content" style={{ gap: 12 }}>
+    <View accessibilityLabel="Loading content" style={{ gap: space.md }}>
       {Array.from({ length: count }, (_, index) => (
-        <View
-          key={index}
-          style={{
-            minHeight: 82,
-            padding: 15,
-            gap: 10,
-            borderRadius: 20,
-            backgroundColor: c.low,
-            borderWidth: 1,
-            borderColor: c.line,
-          }}
-        >
+        <View key={index} style={[s.card, { minHeight: 82, gap: 10 }]}>
           <View style={{ width: index % 2 ? "48%" : "64%", height: 13, borderRadius: 7, backgroundColor: c.high }} />
           <View style={{ width: "82%", height: 10, borderRadius: 5, backgroundColor: c.high }} />
           <View style={{ width: "34%", height: 10, borderRadius: 5, backgroundColor: c.high }} />
@@ -723,15 +830,43 @@ export function LoadingCards({ count = 3 }: { count?: number }) {
     </View>
   );
 }
+/**
+ * Lays children out in equal columns that fit the available width:
+ * one column on phones, more on tablets and desktops.
+ */
+export function Grid({
+  children,
+  minItemWidth = 260,
+  gap = space.lg,
+  maxColumns = 4,
+}: {
+  children: React.ReactNode;
+  minItemWidth?: number;
+  gap?: number;
+  maxColumns?: number;
+}) {
+  const [width, setWidth] = useState(0);
+  const items = React.Children.toArray(children);
+  const columns = width
+    ? Math.max(1, Math.min(maxColumns, Math.floor((width + gap) / (minItemWidth + gap))))
+    : 1;
+  const itemWidth = width ? (width - gap * (columns - 1)) / columns : undefined;
+  return (
+    <View
+      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+      style={{ flexDirection: "row", flexWrap: "wrap", gap }}
+    >
+      {items.map((child, index) => (
+        <View key={index} style={{ width: itemWidth ?? "100%" }}>
+          {child}
+        </View>
+      ))}
+    </View>
+  );
+}
 export function Wave({ large }: { large?: boolean }) {
   return (
-    <Row
-      style={{
-        justifyContent: "center",
-        gap: large ? 6 : 3,
-        height: large ? 58 : 25,
-      }}
-    >
+    <Row style={{ justifyContent: "center", gap: large ? 6 : 3, height: large ? 58 : 25 }}>
       {[12, 24, 38, 54, 28, 48, 36, 44, 56, 32, 23, 13].map((h, i) => (
         <View
           key={i}
@@ -747,347 +882,289 @@ export function Wave({ large }: { large?: boolean }) {
     </Row>
   );
 }
-export function UserCard({ person, grid = false, index = 0 }: { person: Person; grid?: boolean; index?: number }) {
+/** Small status pill: coloured dot plus label. */
+export function StatusPill({ status, onPhoto = false }: { status: string; onPhoto?: boolean }) {
+  const color = presenceColor(status);
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        alignSelf: "flex-start",
+        borderRadius: radius.pill,
+        paddingHorizontal: 10,
+        paddingVertical: 5,
+        backgroundColor: onPhoto ? "rgba(255,255,255,0.94)" : c.surface,
+      }}
+    >
+      <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: color }} />
+      <T size={11} mono color={c.text}>{presenceText(status)}</T>
+    </View>
+  );
+}
+function CallPriceButton({
+  type,
+  person,
+  enabled,
+  onPhoto,
+}: {
+  type: "audio" | "video";
+  person: Person;
+  enabled: boolean;
+  onPhoto: boolean;
+}) {
+  const rate = callCoinsPerMinute(type);
+  const primary = type === "audio";
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${type === "audio" ? "Audio" : "Video"} call with ${person.name}, ${rate} coins per minute`}
+      accessibilityState={{ disabled: !enabled }}
+      disabled={!enabled}
+      onPress={() => {
+        haptic();
+        go(`/calls/outgoing/${person.id}?type=${type}`);
+      }}
+      style={(state) => {
+        const { pressed, hovered } = state as InteractionState;
+        return [
+          pointer,
+          {
+            flex: 1,
+            minHeight: 44,
+            borderRadius: radius.pill,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 6,
+            overflow: "hidden",
+            backgroundColor: primary ? c.mint : onPhoto ? "rgba(255,255,255,0.95)" : c.low,
+            borderWidth: primary ? 0 : 1,
+            borderColor: onPhoto ? "transparent" : c.line,
+            opacity: enabled ? (pressed ? 0.85 : 1) : 0.5,
+          },
+          hovered && enabled && ({ filter: "brightness(1.05)" } as ViewStyle),
+        ];
+      }}
+    >
+      {primary && <BrandGradient />}
+      <Icon name={primary ? "phone" : "video"} size={15} color={primary ? c.ink : c.mint} />
+      <T size={12.5} bold color={primary ? c.ink : c.mint}>
+        {`${rate} coins/min`}
+      </T>
+    </Pressable>
+  );
+}
+export function UserCard({ person, grid = false }: { person: Person; grid?: boolean; index?: number }) {
   const d = useDemo();
-  const cardHeight = Math.min(440, Math.max(320, useWindowDimensions().width * 1.08));
   const [failedPhoto, setFailedPhoto] = useState<string | null>(null);
   const showPhoto = Boolean(person.photo && failedPhoto !== person.photo);
-  const [hostSlabs, setHostSlabs] = useState<HostCurrentSlab[]>([]);
-  const [slabsLoading, setSlabsLoading] = useState(false);
   const hostPhone = person.id.startsWith("phone_")
     ? `+${person.id.slice("phone_".length)}`
     : "";
   const hostCapabilities = usePhoneHostCallCapabilities(hostPhone);
-  useEffect(() => {
-    if (!hostPhone) return;
-    let active = true;
-    setSlabsLoading(true);
-    void fetchHostCurrentSlabs(hostPhone)
-      .then((rows) => {
-        if (active) setHostSlabs(rows);
-      })
-      .catch((error) => {
-        console.error("Failed to load Host call rates:", error);
-        if (active) setHostSlabs([]);
-      })
-      .finally(() => {
-        if (active) setSlabsLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [hostPhone]);
-  const audioRate = hostSlabs.find(
-    (row) => row.call_type === "AUDIO",
-  )?.diamonds_per_minute;
-  const videoRate = hostSlabs.find(
-    (row) => row.call_type === "VIDEO",
-  )?.diamonds_per_minute;
-  const pulse = useRef(new Animated.Value(0.3)).current;
   const effectiveStatus = getEffectivePresenceStatus(person, {
     active: d.active,
     available: person.status !== "Offline" || d.available,
   });
-  useEffect(() => {
-    const animation = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulse, {
-          toValue: 0.8,
-          duration: 700,
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulse, {
-          toValue: 0.2,
-          duration: 700,
-          useNativeDriver: true,
-        }),
-      ]),
-    );
-    animation.start();
-    return () => animation.stop();
-  }, [pulse]);
-  const statusColor =
-    effectiveStatus === "Available"
-      ? c.success
-      : effectiveStatus === "Busy"
-        ? c.warning
-        : c.error;
-  const presenceLabel = presenceText(effectiveStatus);
+  const available = effectiveStatus === "Available";
+  const callTypes = hostCapabilities
+    ? (["audio", "video"] as const).filter((type) => hostCapabilities[type])
+    : [];
   if (grid) {
-    const backgrounds = [c.deep, c.plum, c.danger, c.mint];
-    const available = effectiveStatus === "Available";
     return (
-      <View
-        style={{
-          width: "100%",
-          minHeight: cardHeight,
-          borderRadius: 24,
-          padding: 14,
-          overflow: "hidden",
-          backgroundColor: backgrounds[index % backgrounds.length],
-          justifyContent: "flex-end",
-          borderWidth: 1,
-          borderColor: "rgba(255,255,255,0.22)",
-          shadowColor: c.deep,
-          shadowOpacity: 0.2,
-          shadowRadius: 20,
-          shadowOffset: { width: 0, height: 14 },
-          elevation: 7,
-          ...(Platform.OS === "web"
-            ? { boxShadow: "0 20px 44px rgba(25, 13, 47, 0.2)" }
-            : {}),
-        }}
-      >
-        <View pointerEvents="none" style={{ position: "absolute", width: 190, height: 190, borderRadius: 95, top: -70, right: -50, backgroundColor: "#ffffff15" }} />
-        <View pointerEvents="none" style={{ position: "absolute", inset: 0, backgroundColor: "rgba(12,6,28,0.1)" }} />
-        {showPhoto ? <>
-          <Image source={{ uri: person.photo }} resizeMode="cover" accessibilityLabel={`${person.name} profile photo`} style={StyleSheet.absoluteFill} onError={() => setFailedPhoto(person.photo ?? null)} />
-          <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 122, backgroundColor: "rgba(10,4,24,0.68)" }} />
-        </> : <T bold size={58} color="#ffffff55" style={{ position: "absolute", top: 34, left: 0, right: 0, textAlign: "center" }}>{person.name.split(" ").map((part) => part[0]).join("").slice(0, 2)}</T>}
-        <View style={{ position: "absolute", top: 12, left: 12, flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 99, backgroundColor: "rgba(255,255,255,0.96)", paddingHorizontal: 11, paddingVertical: 7 }}>
-          <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: statusColor }} />
-          <T size={11} bold color={c.text}>{presenceLabel}</T>
-        </View>
-        <Pressable accessibilityRole="button" accessibilityLabel={`View ${person.name}`} onPress={() => go(`/user/${person.id}`)} style={{ paddingTop: 100, paddingBottom: 10 }}>
-          <T size={16.5} bold color="#fff" numberOfLines={1}>{person.name}, {person.age}</T>
-          <T size={12} color="#f1ebff" numberOfLines={2}>{person.city} · {person.languages.join(" · ")}</T>
-          {person.lastSeenAt ? (
-            <T size={10} color="#f1ebff">Last seen {formatLastSeen(person.lastSeenAt)}</T>
-          ) : null}
-        </Pressable>
-        {hostCapabilities && (hostCapabilities.audio || hostCapabilities.video) ? (
-          <View style={{ flexDirection: "row", gap: 7 }}>
-          {(["audio", "video"] as const).filter((type) => hostCapabilities[type]).map((type) => (
-            <Pressable
-              key={type}
-              accessibilityRole="button"
-              accessibilityLabel={`${type} call with ${person.name}`}
-              accessibilityState={{ disabled: !available }}
-              disabled={!available}
-              onPress={() => go(`/calls/outgoing/${person.id}?type=${type}`)}
-              style={{
-                flex: 1,
-                minHeight: 46,
-                borderRadius: 999,
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 4,
-                backgroundColor: type === "audio" ? c.mint : "rgba(255,255,255,0.96)",
-                borderWidth: 1,
-                borderColor: type === "audio" ? c.mint : "#ffffff",
-                opacity: available ? 1 : 0.5,
-              }}
-            >
-              <Icon name={type === "audio" ? "phone" : "video"} size={15} color={type === "audio" ? "#fff" : c.mint} />
-              <DiamondMark size={10} color={type === "audio" ? "#fff" : c.mint} />
-              <T size={11} bold color={type === "audio" ? "#fff" : c.mint}>{slabsLoading ? "…" : (type === "audio" ? audioRate : videoRate) === undefined ? "—" : `${type === "audio" ? audioRate : videoRate}/min`}</T>
-            </Pressable>
-          ))}
+      <View style={s.photoCard}>
+        {showPhoto ? (
+          <Image
+            source={{ uri: person.photo }}
+            resizeMode="cover"
+            accessibilityLabel={`${person.name} profile photo`}
+            style={StyleSheet.absoluteFill}
+            onError={() => setFailedPhoto(person.photo ?? null)}
+          />
+        ) : (
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: c.plum, alignItems: "center", justifyContent: "center" }]}>
+            <T bold size={56} color="rgba(255,255,255,0.4)">{initialsOf(person.name)}</T>
           </View>
-        ) : null}
+        )}
+        <View
+          pointerEvents="none"
+          style={[
+            StyleSheet.absoluteFill,
+            (Platform.OS === "web"
+              ? { backgroundImage: "linear-gradient(180deg, rgba(0,0,0,0) 45%, rgba(18,8,14,0.82) 100%)" }
+              : { experimental_backgroundImage: "linear-gradient(180deg, rgba(0,0,0,0) 45%, rgba(18,8,14,0.82) 100%)" }) as ViewStyle,
+          ]}
+        />
+        <View style={{ position: "absolute", top: 12, left: 12 }}>
+          <StatusPill status={effectiveStatus} onPhoto />
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`View ${person.name}`}
+          onPress={() => go(`/user/${person.id}`)}
+          style={[StyleSheet.absoluteFill, pointer]}
+        />
+        <View pointerEvents="box-none" style={{ gap: 10, padding: 14 }}>
+          <View pointerEvents="none" style={{ gap: 2 }}>
+            <T variant="headline" color="#fff" numberOfLines={1}>{person.name}, {person.age}</T>
+            <T size={12.5} color={c.overlayText} numberOfLines={1}>
+              {[person.city, ...person.languages].filter(Boolean).join(" · ")}
+            </T>
+            {!available && person.lastSeenAt ? (
+              <T size={11} color={c.overlayText}>Last seen {formatLastSeen(person.lastSeenAt)}</T>
+            ) : null}
+          </View>
+          {callTypes.length ? (
+            <View pointerEvents="box-none" style={{ flexDirection: "row", gap: space.sm }}>
+              {callTypes.map((type) => (
+                <CallPriceButton key={type} type={type} person={person} enabled={available} onPhoto />
+              ))}
+            </View>
+          ) : null}
+        </View>
       </View>
     );
   }
   return (
-    <Card style={{ position: "relative" }}>
-      <Animated.View
-        accessibilityLabel={`${effectiveStatus} presence`}
-        style={{
-          position: "absolute",
-          right: 12,
-          top: 12,
-          width: 14,
-          height: 14,
-          borderRadius: 99,
-          backgroundColor: statusColor,
-          opacity: pulse,
-          transform: [
-            {
-              scale: pulse.interpolate({
-                inputRange: [0.2, 0.8],
-                outputRange: [0.8, 1.18],
-              }),
-            },
-          ],
-        }}
-      />
-      <View
-        pointerEvents="none"
-        style={{
-          position: "absolute",
-          right: 16,
-          top: 16,
-          width: 6,
-          height: 6,
-          borderRadius: 99,
-          backgroundColor: statusColor,
-          borderWidth: 1,
-          borderColor: c.low,
-        }}
-      />
+    <Card>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`View ${person.name}`}
         onPress={() => go(`/user/${person.id}`)}
+        style={pointer}
       >
-        <Row style={{ alignItems: "flex-start" }}>
-          <Avatar person={person} size={72} square />
-          <View style={{ flex: 1, gap: 3 }}>
-            <T bold size={18}>
+        <Row style={{ alignItems: "flex-start", gap: space.md }}>
+          <Avatar person={person} size={64} square />
+          <View style={{ flex: 1, gap: 4 }}>
+            <T variant="headline" numberOfLines={1}>
               {person.name}, {person.age}
             </T>
-            <T size={12} color={c.secondary}>
-              {person.city} · {person.languages.join(" · ")}
+            <T size={12.5} color={c.secondary} numberOfLines={1}>
+              {[person.city, ...person.languages].filter(Boolean).join(" · ")}
             </T>
-            {person.lastSeenAt ? (
-              <T size={11} color={c.muted}>
-                Last seen {formatLastSeen(person.lastSeenAt)}
-              </T>
-            ) : null}
+            <Row style={{ gap: space.sm }}>
+              <StatusPill status={effectiveStatus} />
+              {!available && person.lastSeenAt ? (
+                <T size={11} color={c.muted}>Last seen {formatLastSeen(person.lastSeenAt)}</T>
+              ) : null}
+            </Row>
           </View>
         </Row>
       </Pressable>
-      <Row style={{ gap: 6 }}>
-        <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: statusColor }} />
-        <T mono size={10} color={statusColor}>{presenceLabel}</T>
-      </Row>
-      <Row style={{ flexWrap: "wrap", gap: 6 }}>
-        {person.interests.map((x) => (
-          <Chip key={x} title={x} />
-        ))}
-      </Row>
-      {effectiveStatus === "Available" && hostCapabilities &&
-      (hostCapabilities.audio || hostCapabilities.video) ? (
-        <Row>
-          {hostCapabilities.audio && <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Audio call with ${person.name}, ${audioRate === undefined ? "rate unavailable" : `${audioRate} hearts per minute`}`}
-            onPress={() => go(`/calls/outgoing/${person.id}?type=audio`)}
-            style={[
-              s.button,
-              {
-                flex: 1,
-                paddingHorizontal: 6,
-                minHeight: 54,
-                borderRadius: 18,
-                backgroundColor: c.mint,
-              },
-            ]}
-          >
-            <BrandGradient />
-            <Row style={{ gap: 5, justifyContent: "center" }}>
-              <Icon name="phone" size={17} color={c.ink} />
-              <T bold size={12} color={c.ink}>
-                Audio
-              </T>
-              <DiamondMark size={9} color={c.ink} />
-              <T mono size={10} color={c.ink}>
-                {slabsLoading
-                  ? "…"
-                  : audioRate === undefined
-                    ? "—"
-                    : `${audioRate} hearts/min`}
-              </T>
-            </Row>
-          </Pressable>}
-          {hostCapabilities.video && <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Video call with ${person.name}, ${videoRate === undefined ? "rate unavailable" : `${videoRate} hearts per minute`}`}
-            onPress={() => go(`/calls/outgoing/${person.id}?type=video`)}
-            style={[
-              s.button,
-              {
-                flex: 1,
-                paddingHorizontal: 6,
-                minHeight: 54,
-                borderRadius: 18,
-                backgroundColor: c.low,
-                borderWidth: 1.5,
-                borderColor: c.mint,
-              },
-            ]}
-          >
-            <Row style={{ gap: 5, justifyContent: "center" }}>
-              <Icon name="video" size={17} color={c.mint} />
-              <T bold size={12} color={c.mint}>
-                Video
-              </T>
-              <DiamondMark size={9} color={c.mint} />
-              <T mono size={10} color={c.mint}>
-                {slabsLoading
-                  ? "…"
-                  : videoRate === undefined
-                    ? "—"
-                    : `${videoRate} hearts/min`}
-              </T>
-            </Row>
-          </Pressable>}
+      {person.interests.length ? (
+        <Row style={{ flexWrap: "wrap", gap: 6 }}>
+          {person.interests.map((x) => (
+            <Chip key={x} title={x} />
+          ))}
         </Row>
-      ) : effectiveStatus === "Available" && hostCapabilities ? (
+      ) : null}
+      {available && callTypes.length ? (
+        <Row style={{ gap: space.sm }}>
+          {callTypes.map((type) => (
+            <CallPriceButton key={type} type={type} person={person} enabled onPhoto={false} />
+          ))}
+        </Row>
+      ) : available && hostCapabilities ? (
         <Notice tone="info" title="Calls are paused">This Host isn’t accepting calls right now. You can still send a message.</Notice>
-      ) : (
-        effectiveStatus !== "Available" ? <Row>
-          <View style={[s.button, { flex: 1, backgroundColor: c.high }]}>
-            <Icon
-              name={effectiveStatus === "Busy" ? "phone-off" : "slash"}
-              size={18}
-              color={statusColor}
-            />
-            <T bold color={statusColor}>
-              {effectiveStatus === "Busy" ? "Busy on another call" : "Offline"}
-            </T>
-          </View>
-        </Row> : null
-      )}
+      ) : null}
     </Card>
   );
 }
-function PageSkeleton() {
+
+type TabItem = { name: string; icon: IconName; path: string; badge?: number };
+
+function NavBadge({ count }: { count: number }) {
+  if (count <= 0) return null;
   return (
-    <View style={{ gap: 14 }} accessibilityLabel="Loading page">
-      <View
-        style={{
-          height: 20,
-          width: "42%",
-          borderRadius: 8,
-          backgroundColor: c.high,
-        }}
-      />
-      {[0, 1, 2].map((item) => (
-        <View
-          key={item}
-          style={{
-            backgroundColor: c.low,
-            borderRadius: 22,
-            padding: 16,
-            gap: 12,
-          }}
-        >
-          <View
-            style={{
-              height: 14,
-              width: "62%",
-              borderRadius: 8,
-              backgroundColor: c.high,
-            }}
-          />
-          <View
-            style={{
-              height: 12,
-              width: "85%",
-              borderRadius: 8,
-              backgroundColor: c.high,
-            }}
-          />
-          <View
-            style={{ height: 48, borderRadius: 99, backgroundColor: c.high }}
-          />
-        </View>
-      ))}
+    <View pointerEvents="none" style={s.navBadge}>
+      <T size={9.5} bold color="#fff">{count > 99 ? "99+" : count}</T>
     </View>
   );
 }
+
+/** Left navigation used on desktop-width screens instead of the bottom tab bar. */
+function Sidebar({ tabs, active }: { tabs: TabItem[]; active?: string }) {
+  const d = useDemo();
+  const pathname = usePathname();
+  const extra: TabItem[] = [
+    { name: "Notifications", icon: "bell", path: "/notifications", badge: d.unreadNotificationCount },
+    { name: "Profile", icon: "user", path: "/profile" },
+  ];
+  const item = (tab: TabItem) => {
+    const selected = active ? active === tab.name : pathname === tab.path;
+    return (
+      <Pressable
+        key={tab.name}
+        accessibilityRole="tab"
+        accessibilityLabel={tab.name}
+        accessibilityState={{ selected }}
+        onPress={() => router.replace(tab.path as never)}
+        style={(state) => {
+          const { hovered } = state as InteractionState;
+          return [
+            s.sideItem,
+            pointer,
+            { backgroundColor: selected ? c.high : hovered ? c.surface : "transparent" },
+          ];
+        }}
+      >
+        <View>
+          <Icon name={tab.icon} size={19} color={selected ? c.mint : c.secondary} />
+          <NavBadge count={tab.badge ?? 0} />
+        </View>
+        <T size={14.5} mono={selected} color={selected ? c.mint : c.text}>{tab.name}</T>
+      </Pressable>
+    );
+  };
+  return (
+    <View style={s.sidebar}>
+      <Pressable accessibilityRole="button" onPress={() => router.replace("/explore" as never)} style={[s.row, pointer, { paddingHorizontal: 10, paddingBottom: space.xl }]}>
+        <AasaiTalkMark size={34} />
+        <T variant="headline">Aasai Talk</T>
+      </Pressable>
+      <View style={{ gap: 4 }}>{tabs.map(item)}</View>
+      <View style={{ flex: 1 }} />
+      <View style={{ gap: 4, borderTopWidth: 1, borderTopColor: c.line, paddingTop: space.md }}>
+        {extra.map(item)}
+      </View>
+    </View>
+  );
+}
+
+/** Phone bottom navigation bar, respecting the device's safe area. */
+function TabBar({ tabs, active, bottomInset }: { tabs: TabItem[]; active: string; bottomInset: number }) {
+  return (
+    <View style={[s.tabBar, { paddingBottom: Math.max(bottomInset, 8) }]}>
+      {tabs.map((tab) => {
+        const selected = active === tab.name;
+        return (
+          <Pressable
+            key={tab.name}
+            accessibilityRole="tab"
+            accessibilityLabel={tab.name}
+            accessibilityState={{ selected }}
+            onPress={() => {
+              if (!selected) haptic("selection");
+              router.replace(tab.path as never);
+            }}
+            style={[s.tab, pointer]}
+          >
+            <View style={[s.tabIndicator, selected && { backgroundColor: c.high }]}>
+              <Icon name={tab.icon} color={selected ? c.mint : c.secondary} size={20} />
+              <NavBadge count={tab.badge ?? 0} />
+            </View>
+            <T size={11.5} mono={selected} color={selected ? c.mint : c.secondary}>
+              {tab.name}
+            </T>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 export function Shell({
   title,
   tab,
@@ -1099,9 +1176,9 @@ export function Shell({
   scroll = true,
   refreshing,
   onRefresh,
-  skipSkeleton = false,
   scrollToEndToken,
   stickyContentHeader,
+  wide = false,
 }: {
   title?: string;
   tab?: string;
@@ -1113,14 +1190,19 @@ export function Shell({
   scroll?: boolean;
   refreshing?: boolean;
   onRefresh?: () => void;
+  /** @deprecated Pages no longer show a timed skeleton. Kept for compatibility. */
   skipSkeleton?: boolean;
   /** Change this value to bring a conversation to its latest message. */
   scrollToEndToken?: string;
   /** Content that remains visible above a scrolling conversation. */
   stickyContentHeader?: React.ReactNode;
+  /** Let the content use the full desktop width (grids, two-pane layouts). */
+  wide?: boolean;
 }) {
   const d = useDemo();
   const auth = useAuth();
+  const insets = useSafeAreaInsets();
+  const { width: viewportWidth, isDesktop, isTablet } = useLayout();
   const scrollRef = useRef<ScrollView>(null);
   const isApprovedHost = d.hostStatus === "approved";
   const isHostAccount = d.profile.gender === "Female";
@@ -1164,10 +1246,7 @@ export function Shell({
     void refreshHostAvailability();
     const interval = setInterval(() => void refreshHostAvailability(), 10000);
     return () => clearInterval(interval);
-  }, [
-    refreshHostAvailability,
-    showHostAvailability,
-  ]);
+  }, [refreshHostAvailability, showHostAvailability]);
   const toggleHostAvailability = async () => {
     if (hostAvailability === null) {
       await refreshHostAvailability();
@@ -1175,6 +1254,7 @@ export function Shell({
     }
     if (!auth.demoPhone || hostAvailabilityBusy) return;
     const next = !hostAvailability;
+    haptic("selection");
     setHostAvailabilityBusy(true);
     setHostAvailabilityError("");
     try {
@@ -1192,11 +1272,6 @@ export function Shell({
       setHostAvailabilityBusy(false);
     }
   };
-  const [loading, setLoading] = useState(true);
-  useEffect(() => {
-    const timer = setTimeout(() => setLoading(false), 220);
-    return () => clearTimeout(timer);
-  }, []);
   useEffect(() => {
     if (!scrollToEndToken) return;
     let layoutFrame = 0;
@@ -1226,535 +1301,486 @@ export function Shell({
     });
     return () => subscription.remove();
   }, [scrollToEndToken]);
-  const viewportWidth = useWindowDimensions().width;
-  const compact = viewportWidth < 400;
-  const wideWebLayout = Platform.OS === "web" && viewportWidth >= 768;
-  const frameMaxWidth = Platform.OS === "web"
-    ? Math.min(960, Math.max(430, viewportWidth - 48))
-    : 430;
-  const tabs: [string, IconName, string][] = [
-    [isHostAccount ? "Dashboard" : "Explore", isHostAccount ? "grid" : "compass", "/explore"],
+  const compact = viewportWidth < 380;
+  const tabs: TabItem[] = [
+    { name: isHostAccount ? "Dashboard" : "Explore", icon: isHostAccount ? "grid" : "compass", path: "/explore" },
     ...(isHostAccount && isApprovedHost
-      ? [["Explore", "compass", "/host/explore"] as [string, IconName, string]]
+      ? [{ name: "Explore", icon: "compass", path: "/host/explore" } as TabItem]
       : []),
-    ...(!isHostAccount || isApprovedHost ? [["Calls", "phone", "/calls"] as [string, IconName, string]] : []),
-    ["Messages", "message-square", "/messages"],
-    ...(canBuyCoins
-      ? [["Wallet", "credit-card", "/wallet"] as [string, IconName, string]]
-      : []),
+    ...(!isHostAccount || isApprovedHost ? [{ name: "Calls", icon: "phone", path: "/calls" } as TabItem] : []),
+    { name: "Messages", icon: "message-square", path: "/messages", badge: d.unreadMessageCount },
+    ...(canBuyCoins ? [{ name: "Wallet", icon: "credit-card", path: "/wallet" } as TabItem] : []),
   ];
+  const signedIn = Boolean(auth.authenticated && auth.demoPhone);
+  const showSidebar = isDesktop && !fullscreen && !immersive && !publicPage && signedIn && Boolean(tab || title);
+  const showTabBar = Boolean(tab) && !showSidebar;
+  const contentMaxWidth = fullscreen ? undefined : wide ? 1180 : isTablet ? 760 : undefined;
+  const tabBarHeight = 64 + Math.max(insets.bottom, 8);
   const safeChildren = React.Children.toArray(children).filter(
     (child) => typeof child !== "string",
   );
-  return (
-    <SafeAreaView
-      style={[
-        s.safe,
-        { backgroundColor: fullscreen ? "#0b1114" : c.background },
-      ]}
-    >
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-      >
-        <View
-          style={[
-            s.frame,
-            {
-              backgroundColor: fullscreen ? "#0b1114" : c.background,
-              maxWidth: fullscreen ? undefined : frameMaxWidth,
-              overflow: "hidden",
-            },
-          ]}
-        >
-          {!fullscreen && <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-            <View style={{ position: "absolute", width: 240, height: 240, borderRadius: 120, top: 108, right: -156, backgroundColor: "rgba(176,47,70,0.022)" }} />
-            <View style={{ position: "absolute", width: 184, height: 184, borderRadius: 92, top: 430, left: -126, backgroundColor: "rgba(233,201,133,0.035)" }} />
-            <View style={{ position: "absolute", width: 126, height: 126, borderRadius: 63, bottom: 104, right: -58, backgroundColor: "rgba(215,106,125,0.025)" }} />
-          </View>}
-          {!fullscreen && <Row style={s.header}>
-            {title ? (
-              <>
-                {!publicPage && (
-                  <IconButton
-                    icon="arrow-left"
-                    label="Go back"
-                    onPress={() =>
-                      back(title === "Create your profile" ? "/auth/login" : "/explore")
-                    }
-                  />
-                )}
-                <T bold size={18} numberOfLines={1} style={{ flex: 1 }}>
-                  {title}
-                </T>
-              </>
-            ) : (
+  const background = fullscreen ? c.night : c.background;
+
+  const header = !fullscreen && (
+    <View style={[s.header, showSidebar && { paddingHorizontal: space.xl, minHeight: 72 }]}>
+      <View style={[s.headerInner, contentMaxWidth ? { maxWidth: contentMaxWidth } : null]}>
+        {title ? (
+          <>
+            {!publicPage && (
+              <IconButton
+                plain
+                icon="arrow-left"
+                label="Go back"
+                onPress={() =>
+                  back(title === "Create your profile" ? "/auth/login" : "/explore")
+                }
+              />
+            )}
+            <T variant="headline" numberOfLines={1} style={{ flex: 1 }}>
+              {title}
+            </T>
+          </>
+        ) : showSidebar ? (
+          <T variant="title" numberOfLines={1} style={{ flex: 1 }}>
+            {tab ?? "Aasai Talk"}
+          </T>
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => go("/explore")}
+            style={[s.row, pointer, { flex: 1 }]}
+          >
+            <AasaiTalkMark size={30} />
+            <T variant="headline" numberOfLines={1} style={{ flexShrink: 1 }}>
+              Aasai Talk
+            </T>
+          </Pressable>
+        )}
+        {!immersive && !publicPage && (
+          <>
+            {canBuyCoins && !title && (
               <Pressable
-                accessibilityRole="button"
-                onPress={() => go("/explore")}
-                style={[s.row, { flex: 1 }]}
+                onPress={() => go("/wallet")}
+                style={[s.balance, pointer, { paddingHorizontal: compact ? 9 : 12 }]}
+                accessibilityLabel={`Open wallet. Available balance: ${coins(d.balance)}`}
               >
-                <AasaiTalkMark size={30} />
-                <T
-                  bold
-                  size={21}
-                  numberOfLines={1}
-                  ellipsizeMode="tail"
-                  style={{ flexShrink: 1 }}
-                >
-                  Aasai Talk
+                <CoinStack size={compact ? 14 : 16} />
+                <T mono size={compact ? 12 : 13}>
+                  {d.balance.toLocaleString("en-IN")}
                 </T>
               </Pressable>
             )}
-            {!immersive && !publicPage && (
-              <>
-                {canBuyCoins && !title && (
-                  <Pressable
-                    onPress={() => go("/wallet")}
-                    style={[
-                      s.balance,
-                      {
-                        backgroundColor: c.high,
-                        borderColor: c.line,
-                        padding: compact ? 8 : 10,
-                      },
-                    ]}
-                    accessibilityLabel={`Open wallet. Available balance: ${coins(d.balance)}`}
-                  >
-                    <CoinStack size={compact ? 18 : 21} />
-                    <T mono size={compact ? 10 : 12}>
-                      {compact ? d.balance.toLocaleString("en-IN") : coins(d.balance)}
-                    </T>
-                  </Pressable>
-                )}
-                {showHostAvailability && (
-                  <Pressable
-                    accessibilityRole="switch"
-                    accessibilityLabel={
-                      hostAvailability === null
-                        ? "Host call availability is being checked"
-                        : `Host calls ${hostAvailability ? "online" : "offline"}`
-                    }
-                    accessibilityState={{
-                      disabled: hostAvailabilityBusy,
-                      checked: hostAvailability === true,
-                    }}
-                    disabled={hostAvailabilityBusy}
-                    onPress={() => void toggleHostAvailability()}
-                    style={{
-                      minHeight: 42,
-                      minWidth: compact ? 96 : 104,
-                      paddingHorizontal: compact ? 9 : 11,
-                      borderRadius: 14,
-                      borderWidth: 1.5,
-                      borderColor: hostAvailability
-                        ? "#a8ddc1"
-                        : c.line,
-                      backgroundColor: hostAvailability
-                        ? c.successSurface
-                        : c.low,
-                      flexDirection: "row",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 7,
-                      opacity: hostAvailabilityBusy ? 0.6 : 1,
-                    }}
-                  >
-                    <View
-                      style={{
-                        width: 8,
-                        height: 8,
-                        borderRadius: 4,
-                        backgroundColor: hostAvailability ? c.success : c.muted,
-                      }}
-                    />
-                    <T
-                      bold
-                      size={compact ? 10 : 11}
-                      color={hostAvailability ? c.success : c.secondary}
-                      style={{ flex: 1 }}
-                    >
-                      {hostAvailabilityBusy
-                        ? "Updating"
-                        : hostAvailability === null
-                          ? "Checking"
-                          : hostAvailability
-                            ? "Online"
-                            : "Offline"}
-                    </T>
-                    <View
-                      style={{
-                        width: 30,
-                        height: 18,
-                        borderRadius: 9,
-                        padding: 2,
-                        justifyContent: "center",
-                        backgroundColor: hostAvailability ? c.success : c.line,
-                      }}
-                    >
-                      <View
-                        style={{
-                          width: 14,
-                          height: 14,
-                          borderRadius: 7,
-                          alignSelf: hostAvailability ? "flex-end" : "flex-start",
-                          backgroundColor: "#ffffff",
-                        }}
-                      />
-                    </View>
-                  </Pressable>
-                )}
-                {!title && (
-                  <View>
-                    <IconButton
-                      icon="bell"
-                      label="Notifications"
-                      onPress={() => go("/notifications")}
-                    />
-                    {d.unreadNotificationCount > 0 && (
-                      <View
-                        style={{
-                          position: "absolute", top: -3, right: -3, minWidth: 17, height: 17,
-                          paddingHorizontal: 4, borderRadius: 9, backgroundColor: c.danger,
-                          alignItems: "center", justifyContent: "center",
-                        }}
-                        pointerEvents="none"
-                      >
-                        <T size={9} bold color="#fff">
-                          {d.unreadNotificationCount > 99 ? "99+" : d.unreadNotificationCount}
-                        </T>
-                      </View>
-                    )}
-                  </View>
-                )}
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="My profile"
-                  onPress={() => go("/profile")}
-                  style={{ padding: 4 }}
-                >
-                  <Avatar size={36} />
-                </Pressable>
-              </>
-            )}
-          </Row>}
-          {showHostAvailability && hostAvailabilityError && (
-              <View style={{ paddingHorizontal: 18, paddingTop: 8 }}>
-                <Notice error>{hostAvailabilityError}</Notice>
-              </View>
-          )}
-          {d.active && !immersive && !publicPage && (
-            <Pressable
-              onPress={() =>
-                go(
-                  `/calls/${d.active!.type}/${d.active!.person}${d.active!.status === "Connected" ? `?session=${d.active!.id}` : ""}`,
-                )
-              }
-              style={[s.ongoing, { backgroundColor: c.successSurface }]}
-            >
-              <Icon name="phone" color={c.mint} size={16} />
-              <T size={12} color={c.mint}>
-                {personFor(d.active.person).name} ·{" "}
-                {d.profile.gender !== "Male" || d.active.incoming
-                  ? duration(d.active.seconds)
-                  : talkTime(
-                      Math.max(
-                        0,
-                        (d.active.availableSeconds ?? 0) - d.active.seconds,
-                      ),
-                    )}{" "}
-                · Return to call
-              </T>
-            </Pressable>
-          )}
-          {stickyContentHeader && (
-            <View
-              style={{
-                paddingHorizontal: 20,
-                paddingVertical: 12,
-                backgroundColor: c.background,
-                borderBottomWidth: 1,
-                borderBottomColor: c.line,
-              }}
-            >
-              {stickyContentHeader}
-            </View>
-          )}
-          {scroll ? (
-              <ScrollView
-              ref={scrollRef}
-                style={{ flex: 1, minHeight: 0 }}
-              onContentSizeChange={() => {
-                if (scrollToEndToken) {
-                  requestAnimationFrame(() =>
-                    scrollRef.current?.scrollToEnd({ animated: true }),
-                  );
+            {showHostAvailability && (
+              <Pressable
+                accessibilityRole="switch"
+                accessibilityLabel={
+                  hostAvailability === null
+                    ? "Host call availability is being checked"
+                    : `Host calls ${hostAvailability ? "online" : "offline"}`
                 }
-              }}
-              keyboardShouldPersistTaps="handled"
-              refreshControl={
-                onRefresh ? (
-                  <RefreshControl
-                    refreshing={Boolean(refreshing)}
-                    onRefresh={onRefresh}
-                    tintColor={c.mint}
-                    colors={[c.mint]}
-                  />
-                ) : undefined
-              }
-              contentContainerStyle={[
-                s.content,
-                { flexGrow: 1, paddingBottom: tab ? 100 : 28 },
-              ]}
-            >
-              {loading && !skipSkeleton ? <PageSkeleton /> : safeChildren}
-            </ScrollView>
-          ) : (
-            <View
-              style={[
-                fullscreen
-                  ? { flex: 1, minHeight: 0 }
-                  : s.content,
-                { flex: 1 },
-              ]}
-            >
-              {loading && !skipSkeleton ? <PageSkeleton /> : safeChildren}
-            </View>
-          )}
-          {footer && (
-            <View
-              style={
-                fullscreen
-                  ? {
-                      position: "absolute",
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      paddingHorizontal: 12,
-                      paddingTop: 12,
-                      paddingBottom: 12,
-                      backgroundColor: "rgba(8,13,16,0.78)",
-                      borderTopWidth: 1,
-                      borderTopColor: "rgba(255,255,255,0.12)",
-                    }
-                  : { padding: 16, backgroundColor: c.background }
-              }
-            >
-              {footer}
-            </View>
-          )}
-          {tab && (
-            <View
-              style={[
-                s.dock,
-                { backgroundColor: c.low, bottom: 10, left: 12, right: 12 },
-                wideWebLayout && {
-                  left: "50%",
-                  right: undefined,
-                  width: 480,
-                  transform: [{ translateX: -240 }],
-                },
-              ]}
-            >
-              {tabs.map(([name, icon, path]) => {
-                const selected = tab === name;
-                return (
-                <Pressable
-                  key={name}
-                  accessibilityRole="tab"
-                  accessibilityLabel={name}
-                  accessibilityState={{ selected }}
-                  onPress={() => router.replace(path as never)}
-                  style={[s.tab, selected && { backgroundColor: c.high }]}
-                >
-                  <View>
-                    <Icon
-                      name={icon}
-                      color={selected ? c.mint : c.secondary}
-                      size={21}
-                    />
-                    {name === "Messages" && d.unreadMessageCount > 0 && (
-                      <View
-                        style={{
-                          position: "absolute", top: -8, right: -12, minWidth: 17, height: 17,
-                          paddingHorizontal: 4, borderRadius: 9, backgroundColor: c.danger,
-                          alignItems: "center", justifyContent: "center",
-                        }}
-                      >
-                        <T size={9} bold color="#fff">
-                          {d.unreadMessageCount > 99 ? "99+" : d.unreadMessageCount}
-                        </T>
-                      </View>
-                    )}
-                  </View>
-                  <T mono size={11.5} color={selected ? c.mint : c.secondary}>
-                    {name}
-                  </T>
-                </Pressable>
-              ); })}
-            </View>
-          )}
+                accessibilityState={{
+                  disabled: hostAvailabilityBusy,
+                  checked: hostAvailability === true,
+                }}
+                disabled={hostAvailabilityBusy}
+                onPress={() => void toggleHostAvailability()}
+                style={[
+                  s.availability,
+                  pointer,
+                  {
+                    borderColor: hostAvailability ? "#a8ddc1" : c.line,
+                    backgroundColor: hostAvailability ? c.successSurface : c.low,
+                    opacity: hostAvailabilityBusy ? 0.6 : 1,
+                  },
+                ]}
+              >
+                <T mono size={12} color={hostAvailability ? c.success : c.secondary}>
+                  {hostAvailabilityBusy
+                    ? "Updating"
+                    : hostAvailability === null
+                      ? "Checking"
+                      : hostAvailability
+                        ? "Online"
+                        : "Offline"}
+                </T>
+                <View style={[s.switchTrack, { backgroundColor: hostAvailability ? c.success : c.highest }]}>
+                  <View style={[s.switchThumb, { alignSelf: hostAvailability ? "flex-end" : "flex-start" }]} />
+                </View>
+              </Pressable>
+            )}
+            {!title && !showSidebar && (
+              <View>
+                <IconButton plain icon="bell" label="Notifications" onPress={() => go("/notifications")} />
+                <NavBadge count={d.unreadNotificationCount} />
+              </View>
+            )}
+            {!showSidebar && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="My profile"
+                onPress={() => go("/profile")}
+                style={[pointer, { padding: 2 }]}
+              >
+                <Avatar size={34} />
+              </Pressable>
+            )}
+          </>
+        )}
+      </View>
+    </View>
+  );
+
+  const body = (
+    <View style={{ flex: 1, minHeight: 0, backgroundColor: background }}>
+      {header}
+      {showHostAvailability && hostAvailabilityError ? (
+        <View style={[s.centered, { paddingHorizontal: space.lg, paddingTop: space.sm, maxWidth: contentMaxWidth }]}>
+          <Notice error>{hostAvailabilityError}</Notice>
         </View>
+      ) : null}
+      {d.active && !immersive && !publicPage && (
+        <Pressable
+          onPress={() =>
+            go(
+              `/calls/${d.active!.type}/${d.active!.person}${d.active!.status === "Connected" ? `?session=${d.active!.id}` : ""}`,
+            )
+          }
+          style={[s.ongoing, pointer, contentMaxWidth ? { maxWidth: contentMaxWidth - 32, alignSelf: "center", width: "100%" } : null]}
+        >
+          <View style={s.ongoingDot} />
+          <T size={13} mono color={c.success} style={{ flex: 1 }} numberOfLines={1}>
+            {personFor(d.active.person).name} ·{" "}
+            {d.profile.gender !== "Male" || d.active.incoming
+              ? duration(d.active.seconds)
+              : talkTime(
+                  Math.max(0, (d.active.availableSeconds ?? 0) - d.active.seconds),
+                )}
+          </T>
+          <T size={12} bold color={c.success}>Return to call</T>
+          <Icon name="chevron-right" size={16} color={c.success} />
+        </Pressable>
+      )}
+      {stickyContentHeader && (
+        <View style={s.sticky}>
+          <View style={[s.centered, { maxWidth: contentMaxWidth }]}>{stickyContentHeader}</View>
+        </View>
+      )}
+      {scroll ? (
+        <ScrollView
+          ref={scrollRef}
+          style={{ flex: 1, minHeight: 0 }}
+          onContentSizeChange={() => {
+            if (scrollToEndToken) {
+              requestAnimationFrame(() =>
+                scrollRef.current?.scrollToEnd({ animated: true }),
+              );
+            }
+          }}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+          refreshControl={
+            onRefresh ? (
+              <RefreshControl
+                refreshing={Boolean(refreshing)}
+                onRefresh={onRefresh}
+                tintColor={c.mint}
+                colors={[c.mint]}
+              />
+            ) : undefined
+          }
+          contentContainerStyle={[
+            s.content,
+            showSidebar && { paddingHorizontal: space.xl, paddingTop: space.xl },
+            { flexGrow: 1, paddingBottom: showTabBar ? tabBarHeight + space.lg : space.xl },
+          ]}
+        >
+          <View style={[s.centered, { gap: space.md, flexGrow: 1, maxWidth: contentMaxWidth }]}>
+            {safeChildren}
+          </View>
+        </ScrollView>
+      ) : (
+        <View
+          style={[
+            fullscreen ? { flex: 1, minHeight: 0 } : s.content,
+            { flex: 1 },
+            showTabBar && { paddingBottom: tabBarHeight },
+          ]}
+        >
+          <View style={[s.centered, { flex: 1, minHeight: 0, gap: space.md, maxWidth: contentMaxWidth }]}>
+            {safeChildren}
+          </View>
+        </View>
+      )}
+      {footer && (
+        <View
+          style={
+            fullscreen
+              ? [s.immersiveFooter, { paddingBottom: Math.max(insets.bottom, space.md) }]
+              : [s.footer, { paddingBottom: Math.max(insets.bottom, space.lg) }]
+          }
+        >
+          <View style={[s.centered, { maxWidth: fullscreen ? undefined : contentMaxWidth }]}>{footer}</View>
+        </View>
+      )}
+      {showTabBar && <TabBar tabs={tabs} active={tab!} bottomInset={insets.bottom} />}
+    </View>
+  );
+
+  return (
+    <SafeAreaView
+      edges={showTabBar || footer ? ["top", "left", "right"] : ["top", "left", "right", "bottom"]}
+      style={[s.safe, { backgroundColor: background }]}
+    >
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+      >
+        {showSidebar ? (
+          <View style={{ flex: 1, flexDirection: "row" }}>
+            <Sidebar tabs={tabs} active={tab} />
+            {body}
+          </View>
+        ) : (
+          body
+        )}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 export const s = StyleSheet.create({
   safe: { flex: 1, minHeight: 0, backgroundColor: c.background },
-  frame: {
-    flex: 1,
-    minHeight: 0,
-    width: "100%",
-    maxWidth: 430,
-    alignSelf: "center",
-    backgroundColor: c.background,
-    borderRadius: 0,
-  },
+  centered: { width: "100%", alignSelf: "center" },
   header: {
-    minHeight: 68,
-    paddingHorizontal: 18,
-    gap: 8,
-    backgroundColor: "rgba(255,249,246,0.96)",
+    minHeight: 60,
+    paddingHorizontal: space.lg,
+    backgroundColor: c.background,
     borderBottomWidth: 1,
     borderBottomColor: c.line,
+    justifyContent: "center",
+  },
+  headerInner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.sm,
+    width: "100%",
+    alignSelf: "center",
   },
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
-  content: { padding: 18, gap: 12 },
+  content: { padding: space.lg, gap: space.md },
   card: {
     backgroundColor: c.low,
-    borderRadius: 22,
+    borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: c.line,
-    paddingHorizontal: 15,
-    paddingVertical: 16,
-    gap: 12,
-    shadowColor: c.deep,
-    shadowOpacity: 0.035,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 1,
+    padding: space.lg,
+    gap: space.md,
   },
+  group: {
+    backgroundColor: c.low,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: c.line,
+    overflow: "hidden",
+  },
+  divider: { height: 1, backgroundColor: c.divider, marginLeft: 62 },
   button: {
     overflow: "hidden",
-    minHeight: 52,
-    borderRadius: 16,
+    minHeight: 50,
+    borderRadius: radius.md,
     paddingHorizontal: 18,
-    paddingVertical: 11,
+    paddingVertical: 10,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 9,
+    gap: space.sm,
   },
   iconButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 14,
+    width: touch,
+    height: touch,
+    borderRadius: radius.md,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: c.low,
     borderWidth: 1,
     borderColor: c.line,
-    shadowColor: c.deep,
-    shadowOpacity: 0.06,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 2,
   },
   chip: {
     overflow: "hidden",
-    paddingHorizontal: 12,
     paddingVertical: 4,
-    borderRadius: 99,
+    borderRadius: radius.pill,
     justifyContent: "center",
     alignItems: "center",
   },
+  inputWrap: {
+    flexDirection: "row",
+    borderWidth: 1.5,
+    borderRadius: radius.md,
+    overflow: "hidden",
+  },
+  prefix: {
+    alignSelf: "stretch",
+    justifyContent: "center",
+    paddingHorizontal: 14,
+    borderRightWidth: 1,
+    borderRightColor: c.line,
+    backgroundColor: c.high,
+  },
   input: {
+    flex: 1,
     fontFamily: fonts.regular,
     fontSize: 16,
     color: c.text,
-    backgroundColor: c.low,
-    borderWidth: 1.5,
-    borderRadius: 16,
-    padding: 13,
-    borderColor: c.line,
-    shadowColor: c.deep,
-    shadowOpacity: 0.02,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 4 },
+    paddingHorizontal: 14,
+    paddingVertical: 12,
   },
   setting: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    backgroundColor: c.low,
-    paddingVertical: 11,
-    paddingHorizontal: 13,
-    minHeight: 62,
-    borderRadius: 17,
+    gap: space.md,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    minHeight: 60,
+    borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: c.line,
-    shadowColor: c.deep,
-    shadowOpacity: 0.025,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 1,
+  },
+  settingIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: radius.sm,
+    alignItems: "center",
+    justifyContent: "center",
   },
   emptyIcon: {
-    width: 84,
-    height: 84,
-    borderRadius: 28,
+    width: 72,
+    height: 72,
+    borderRadius: 24,
     backgroundColor: c.high,
     alignItems: "center",
     justifyContent: "center",
   },
   balance: {
     flexDirection: "row",
-    gap: 5,
+    gap: 6,
     alignItems: "center",
-    backgroundColor: c.high,
+    backgroundColor: c.low,
     borderWidth: 1,
     borderColor: c.line,
-    borderRadius: 999,
-    padding: 10,
+    borderRadius: radius.pill,
+    minHeight: 36,
   },
-  dock: {
+  availability: {
+    minHeight: 36,
+    paddingLeft: 12,
+    paddingRight: 6,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  switchTrack: { width: 34, height: 22, borderRadius: 11, padding: 3, justifyContent: "center" },
+  switchThumb: { width: 16, height: 16, borderRadius: 8, backgroundColor: "#ffffff" },
+  photoCard: {
+    width: "100%",
+    aspectRatio: 3 / 4,
+    borderRadius: radius.lg,
+    overflow: "hidden",
+    backgroundColor: c.plum,
+    justifyContent: "flex-end",
+  },
+  tabBar: {
     position: "absolute",
-    bottom: 0,
     left: 0,
     right: 0,
-    padding: 6,
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: c.line,
-    backgroundColor: "rgba(255,255,255,0.92)",
+    bottom: 0,
     flexDirection: "row",
-    elevation: 12,
-    shadowColor: c.deep,
-    shadowOpacity: 0.12,
-    shadowRadius: 20,
-    shadowOffset: { width: 0, height: -8 },
+    paddingTop: 6,
+    paddingHorizontal: space.sm,
+    backgroundColor: c.low,
+    borderTopWidth: 1,
+    borderTopColor: c.line,
   },
   tab: {
-    overflow: "hidden",
     flex: 1,
-    minHeight: 52,
-    borderRadius: 16,
+    minHeight: 54,
     alignItems: "center",
     justifyContent: "center",
-    gap: 3,
+    gap: 2,
   },
-  preview: {
-    paddingHorizontal: 16,
-    paddingBottom: 6,
+  tabIndicator: {
+    width: 56,
+    height: 30,
+    borderRadius: radius.pill,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  navBadge: {
+    position: "absolute",
+    top: -2,
+    right: 6,
+    minWidth: 17,
+    height: 17,
+    paddingHorizontal: 4,
+    borderRadius: 9,
+    backgroundColor: c.danger,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1.5,
+    borderColor: c.low,
+  },
+  sidebar: {
+    width: 248,
+    paddingHorizontal: space.md,
+    paddingVertical: space.xl,
+    borderRightWidth: 1,
+    borderRightColor: c.line,
+    backgroundColor: c.low,
+  },
+  sideItem: {
     flexDirection: "row",
-    justifyContent: "space-between",
+    alignItems: "center",
+    gap: space.md,
+    minHeight: 46,
+    paddingHorizontal: 12,
+    borderRadius: radius.md,
   },
   ongoing: {
-    marginHorizontal: 16,
-    padding: 10,
-    backgroundColor: "#1b3028",
-    borderRadius: 18,
+    marginHorizontal: space.lg,
+    marginTop: space.sm,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    backgroundColor: c.successSurface,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: "#cce7d7",
     flexDirection: "row",
-    gap: 8,
+    alignItems: "center",
+    gap: space.sm,
+  },
+  ongoingDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: c.success },
+  sticky: {
+    paddingHorizontal: space.lg,
+    paddingVertical: space.md,
+    backgroundColor: c.background,
+    borderBottomWidth: 1,
+    borderBottomColor: c.line,
+  },
+  footer: {
+    paddingHorizontal: space.lg,
+    paddingTop: space.md,
+    backgroundColor: c.background,
+    borderTopWidth: 1,
+    borderTopColor: c.line,
+  },
+  immersiveFooter: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    padding: space.md,
+    backgroundColor: "rgba(8,13,16,0.78)",
+    borderTopWidth: 1,
+    borderTopColor: "rgba(255,255,255,0.12)",
   },
 });

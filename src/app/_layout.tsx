@@ -25,9 +25,10 @@ import { SampleWorkspaceProvider } from "@/data/sample-workspace";
 import { fetchPhoneWalletBalance } from "@/data/wallet";
 import { LanguageProvider } from "@/ui/language";
 import { DemoProvider, people, useDemo } from "@/ui/store";
-import { colors } from "@/ui/theme";
+import { colors, elevation, fonts, radius } from "@/ui/theme";
+import { Feather } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Figtree_400Regular, Figtree_600SemiBold, Figtree_700Bold, Figtree_800ExtraBold, useFonts } from "@expo-google-fonts/figtree";
-import { Poppins_400Regular, Poppins_600SemiBold, Poppins_700Bold, Poppins_800ExtraBold } from "@expo-google-fonts/poppins";
 import type { NotificationResponse } from "expo-notifications";
 import { router, Stack, usePathname } from "expo-router";
 import { StatusBar } from "expo-status-bar";
@@ -39,6 +40,7 @@ const phoneCallId = (value: string) => /^[0-9a-f-]{36}$/.test(value);
 function IncomingMessageBanner() {
   const { incomingMessageNotice, dismissIncomingMessageNotice, unreadMessageCount } = useDemo();
   const translateY = useRef(new Animated.Value(-180)).current;
+  const insets = useSafeAreaInsets();
 
   useEffect(() => {
     if (!incomingMessageNotice) return;
@@ -61,16 +63,16 @@ function IncomingMessageBanner() {
     router.push(`/chat/${senderId}` as never);
   };
   return (
-    <Animated.View pointerEvents="box-none" style={{ position: "absolute", top: 48, left: 12, right: 12, zIndex: 1000, transform: [{ translateY }] }}>
-      <View style={{ backgroundColor: "#ffffff", borderRadius: 18, borderWidth: 1, borderColor: "#dfcef4", padding: 12, shadowColor: "#27123f", shadowOpacity: 0.16, shadowRadius: 14, elevation: 12, flexDirection: "row", alignItems: "center", gap: 10 }}>
+    <Animated.View pointerEvents="box-none" style={{ position: "absolute", top: insets.top + 8, left: 12, right: 12, zIndex: 1000, alignItems: "center", transform: [{ translateY }] }}>
+      <View style={[{ width: "100%", maxWidth: 440, backgroundColor: colors.low, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.line, padding: 12, flexDirection: "row", alignItems: "center", gap: 10 }, elevation.lg]}>
         <Pressable accessibilityRole="button" accessibilityLabel={`Open message from ${name}`} onPress={openChat} style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 10 }}>
-          <View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: "#eee5fa", alignItems: "center", justifyContent: "center" }}>
-            <Text style={{ color: "#d936a4", fontWeight: "800", fontSize: 14 }}>{initials}</Text>
+          <View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: colors.high, alignItems: "center", justifyContent: "center" }}>
+            <Text style={{ color: colors.mint, fontFamily: fonts.bold, fontSize: 14 }}>{initials}</Text>
           </View>
           <View style={{ flex: 1, gap: 2 }}>
-            <Text style={{ color: "#27123f", fontSize: 14, fontWeight: "800" }} numberOfLines={1}>{name}</Text>
-            <Text style={{ color: "#664f7d", fontSize: 13 }} numberOfLines={1}>{incomingMessageNotice.text}</Text>
-            <Text style={{ color: "#d936a4", fontSize: 11, fontWeight: "700" }}>Tap to reply{unreadMessageCount > 1 ? ` · ${unreadMessageCount} unread` : ""}</Text>
+            <Text style={{ color: colors.text, fontSize: 14, fontFamily: fonts.bold }} numberOfLines={1}>{name}</Text>
+            <Text style={{ color: colors.secondary, fontSize: 13, fontFamily: fonts.regular }} numberOfLines={1}>{incomingMessageNotice.text}</Text>
+            <Text style={{ color: colors.mint, fontSize: 11, fontFamily: fonts.medium }}>Tap to reply{unreadMessageCount > 1 ? ` · ${unreadMessageCount} unread` : ""}</Text>
           </View>
         </Pressable>
         <Pressable
@@ -80,11 +82,29 @@ function IncomingMessageBanner() {
           hitSlop={10}
           style={{ padding: 6 }}
         >
-          <Text style={{ color: "#664f7d", fontSize: 22, lineHeight: 22 }}>×</Text>
+          <Feather name="x" size={18} color={colors.secondary} />
         </Pressable>
       </View>
     </Animated.View>
   );
+}
+
+if (Platform.OS === "web" && typeof document !== "undefined" && !document.getElementById("aasai-web-styles")) {
+  // Desktop-web polish: visible keyboard focus, slim scrollbars and brand
+  // text selection. Mouse clicks do not show the focus ring.
+  const style = document.createElement("style");
+  style.id = "aasai-web-styles";
+  style.textContent = `
+    html, body { background: ${colors.background}; -webkit-font-smoothing: antialiased; }
+    *:focus { outline: none; }
+    *:focus-visible { outline: 2px solid ${colors.mint}; outline-offset: 2px; border-radius: 10px; }
+    ::selection { background: ${colors.high}; color: ${colors.text}; }
+    * { scrollbar-width: thin; scrollbar-color: ${colors.highest} transparent; }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-thumb { background: ${colors.highest}; border-radius: 8px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+  `;
+  document.head.appendChild(style);
 }
 
 if (Platform.OS !== "web") {
@@ -558,7 +578,7 @@ function AppNavigator() {
         }}
       >
         <ActivityIndicator size="large" color={colors.mint} />
-        <Text style={{ color: colors.secondary, fontSize: 14 }}>
+        <Text style={{ color: colors.secondary, fontSize: 14, fontFamily: fonts.regular }}>
           Loading your account…
         </Text>
       </View>
@@ -576,10 +596,10 @@ function AppNavigator() {
           backgroundColor: colors.background,
         }}
       >
-        <Text style={{ color: colors.text, fontSize: 18, fontWeight: "700" }}>
+        <Text style={{ color: colors.text, fontSize: 18, fontFamily: fonts.bold }}>
           We couldn’t load your account.
         </Text>
-        <Text style={{ color: colors.secondary, fontSize: 14, textAlign: "center" }}>
+        <Text style={{ color: colors.secondary, fontSize: 14, fontFamily: fonts.regular, textAlign: "center" }}>
           Check your connection and try again.
         </Text>
         <Pressable
@@ -588,11 +608,11 @@ function AppNavigator() {
           style={{
             paddingHorizontal: 24,
             paddingVertical: 12,
-            borderRadius: 12,
+            borderRadius: radius.md,
             backgroundColor: colors.mint,
           }}
         >
-          <Text style={{ color: colors.background, fontWeight: "700" }}>
+          <Text style={{ color: colors.ink, fontFamily: fonts.bold }}>
             Try again
           </Text>
         </Pressable>
@@ -616,7 +636,10 @@ function AppNavigator() {
         screenOptions={{
           headerShown: false,
           contentStyle: { backgroundColor: colors.background },
-          animation: "none",
+          // Native platform transitions on phones; the web keeps instant
+          // route changes like a normal website.
+          animation: Platform.OS === "web" ? "none" : Platform.OS === "android" ? "slide_from_right" : "default",
+          gestureEnabled: true,
         }}
       />
       <IncomingMessageBanner />
@@ -631,10 +654,6 @@ export default function Layout() {
     Figtree_600SemiBold,
     Figtree_700Bold,
     Figtree_800ExtraBold,
-    Poppins_400Regular,
-    Poppins_600SemiBold,
-    Poppins_700Bold,
-    Poppins_800ExtraBold,
   });
   return (
     <AuthProvider>
