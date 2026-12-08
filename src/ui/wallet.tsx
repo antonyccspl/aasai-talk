@@ -16,6 +16,9 @@ import {
   Setting,
   Shell,
   T,
+  Grid,
+  SettingsGroup,
+  haptic,
 } from "./components";
 import { coins, money, useDemo } from "./store";
 import { CoinPack, fetchCoinPacks } from "../data/coin-packs";
@@ -23,7 +26,8 @@ import { useAuth } from "../data/auth";
 import { fetchPhoneWalletActivity, PhoneWalletActivity } from "../data/wallet";
 import { createCashfreeOrder, getCashfreePaymentStatus } from "../data/cashfree";
 import { startCashfreeCheckout } from "../data/cashfree-checkout";
-import { colors as c } from "./theme";
+import { colors as c, fonts, space } from "./theme";
+import { callCoinsPerMinute, MESSAGE_COINS } from "@/data/pricing";
 import { BrandGradient } from "./brand-gradient";
 
 type WalletTransaction = {
@@ -53,55 +57,49 @@ function toWalletTransaction(item: PhoneWalletActivity): WalletTransaction {
 
 function TransactionItem({ item }: { item: WalletTransaction }) {
   const status = item.status.toLowerCase();
-  const statusColor = /fail|reject|cancel/.test(status) ? c.error : /pending|process/.test(status) ? "#b7791f" : c.mint;
+  const statusColor = /fail|reject|cancel/.test(status) ? c.error : /pending|process/.test(status) ? c.warning : c.success;
+  const credit = item.amount > 0;
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={`${item.title}, ${credit ? "plus" : "minus"} ${coins(Math.abs(item.amount))}`}
       onPress={() => go(`/wallet/transactions/${item.id}`)}
-      style={({ pressed }) => ({
-        backgroundColor: c.low,
-        padding: 14,
-        borderRadius: 20,
-        borderWidth: 1,
-        borderColor: c.line,
-        opacity: pressed ? 0.85 : 1,
-        shadowColor: "#1b1432",
-        shadowOpacity: 0.07,
-        shadowRadius: 16,
-        shadowOffset: { width: 0, height: 8 },
-        elevation: 3,
-      })}
+      style={(state) => {
+        const { pressed, hovered } = state as typeof state & { hovered?: boolean };
+        return { paddingHorizontal: 14, paddingVertical: 12, backgroundColor: pressed || hovered ? c.surface : "transparent" };
+      }}
     >
-      <Row>
+      <Row style={{ gap: space.md }}>
         <View
           style={{
-            width: 36,
-            height: 36,
+            width: 38,
+            height: 38,
             borderRadius: 12,
             alignItems: "center",
             justifyContent: "center",
-            backgroundColor: item.amount > 0 ? c.high : c.surface,
+            backgroundColor: credit ? c.successSurface : c.high,
           }}
         >
           <Icon
-            name={item.amount > 0 ? "arrow-down" : "phone"}
-            color={item.amount > 0 ? c.mint : c.secondary}
+            name={credit ? "plus" : /message/i.test(item.title) ? "message-circle" : "phone"}
+            size={17}
+            color={credit ? c.success : c.mint}
           />
         </View>
-        <View style={{ flex: 1 }}>
-          <T bold size={14}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <T bold size={14.5} numberOfLines={1}>
             {item.title}
           </T>
-          <T size={11} color={c.muted}>
+          <T size={12} color={c.muted}>
             {item.date}
           </T>
         </View>
         <View style={{ alignItems: "flex-end" }}>
-          <T bold color={item.amount > 0 ? c.mint : c.secondary}>
-            {item.amount > 0 ? "+" : "−"}
-            {coins(Math.abs(item.amount))}
+          <T bold size={15} color={credit ? c.success : c.text}>
+            {credit ? "+" : "−"}
+            {Math.abs(item.amount).toLocaleString("en-IN")}
           </T>
-          <T mono size={10} color={statusColor}>
+          <T size={11} color={statusColor}>
             {item.status || "Completed"}
           </T>
         </View>
@@ -235,41 +233,48 @@ export function Wallet({
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ selected }}
+        accessibilityLabel={`${totalCoins} coins for ${money(pack.price_paise / 100)}`}
         key={pack.id}
-        onPress={() => d.setSelectedCoinPackId(pack.id)}
-        style={{
-          width: offerCardWidth,
-          padding: compactLayout ? 5 : 6,
-          minHeight: wideLayout ? 88 : 92,
-          borderRadius: 12,
-          backgroundColor: selected ? c.high : c.low,
-          borderWidth: 1,
-          borderColor: selected ? c.mint : pack.is_special ? "#f0bd4b" : "transparent",
-          gap: 2,
-          alignItems: "center",
-          justifyContent: "center",
+        onPress={() => {
+          haptic("selection");
+          d.setSelectedCoinPackId(pack.id);
+        }}
+        style={(state) => {
+          const { hovered } = state as typeof state & { hovered?: boolean };
+          return {
+            padding: 12,
+            minHeight: 116,
+            borderRadius: 16,
+            backgroundColor: selected ? c.high : hovered ? c.surface : c.low,
+            borderWidth: selected ? 2 : 1,
+            borderColor: selected ? c.mint : pack.is_special ? c.champagne : c.line,
+            gap: 4,
+            alignItems: "center",
+            justifyContent: "center",
+            ...(Platform.OS === "web" ? { cursor: "pointer" } : {}),
+          };
         }}
       >
-        <View style={{ height: 14, justifyContent: "center" }}>
-          {!!label && (
-            <View style={{ backgroundColor: isRecommended ? c.secondary : "#b7791f", paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 }}>
-              <T mono size={8} bold color="#ffffff" numberOfLines={1}>{label}</T>
-            </View>
-          )}
-        </View>
-        <Row style={{ justifyContent: "center", gap: 4 }}>
-          <CoinStack size={compactLayout ? 17 : 18} />
-          <T size={compactLayout ? 13 : 14} bold color={selected ? c.mint : c.text}>
-            {totalCoins}
-          </T>
-          <T mono size={9} color={c.secondary}>coins</T>
-        </Row>
-        <View style={{ height: 11, justifyContent: "center" }}>
-          {pack.bonus_coins > 0 && <T mono size={9} bold color={c.mint} numberOfLines={1}>+{pack.bonus_coins} bonus</T>}
-        </View>
-        <T mono size={10} color={c.muted} style={{ textAlign: "center" }}>
+        {!!label && (
+          <View style={{ position: "absolute", top: -9, backgroundColor: isRecommended ? c.mint : c.warning, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 }}>
+            <T mono size={9} color={c.ink} numberOfLines={1}>{label}</T>
+          </View>
+        )}
+        <CoinStack size={20} />
+        <T size={20} bold color={selected ? c.mint : c.text}>
+          {totalCoins.toLocaleString("en-IN")}
+        </T>
+        <T size={11} color={pack.bonus_coins > 0 ? c.success : c.muted} numberOfLines={1}>
+          {pack.bonus_coins > 0 ? `incl. +${pack.bonus_coins} bonus` : "coins"}
+        </T>
+        <T bold size={13.5} color={c.secondary}>
           {money(pack.price_paise / 100)}
         </T>
+        {selected ? (
+          <View style={{ position: "absolute", top: 8, right: 8, width: 20, height: 20, borderRadius: 10, backgroundColor: c.mint, alignItems: "center", justifyContent: "center" }}>
+            <Icon name="check" size={12} color={c.ink} />
+          </View>
+        ) : null}
       </Pressable>
     );
   };
@@ -396,18 +401,18 @@ export function Wallet({
       <Shell title="Transaction details" refreshing={activityLoading} onRefresh={refreshWallet}>
         {tx ? (
           <>
-            <Badge text={tx.status} />
-            <T size={32} bold>
-              {tx.amount > 0 ? "+" : "−"}
-              {coins(Math.abs(tx.amount))}
-            </T>
-            <Card>
-              <T size={20} bold>
-                {tx.title}
+            <View style={{ alignItems: "center", gap: 8, paddingVertical: space.lg }}>
+              <T variant="display" color={tx.amount > 0 ? c.success : c.text}>
+                {tx.amount > 0 ? "+" : "−"}
+                {coins(Math.abs(tx.amount))}
               </T>
+              <T variant="headline">{tx.title}</T>
+              <Badge text={tx.status} tone={/fail|reject|cancel/i.test(tx.status) ? "error" : /pending|process/i.test(tx.status) ? "warning" : "success"} />
+            </View>
+            <SettingsGroup>
               <Setting title="Date" detail={tx.date} icon="calendar" />
               <Setting title="Type" detail={tx.kind} icon="file-text" />
-            </Card>
+            </SettingsGroup>
             <Notice>
               More details are not available for this activity.
             </Notice>
@@ -426,28 +431,33 @@ export function Wallet({
       </Shell>
     );
   }
+  const filteredActivity = activity.filter((x) =>
+    (filter === "All" || x.kind === filter) &&
+    (statusFilter === "All" || x.status.toLowerCase().includes(statusFilter.toLowerCase())),
+  );
   if (mode === "transactions")
     return (
       <Shell title="Transaction history" refreshing={activityLoading} onRefresh={refreshWallet}>
         <Chips
+          compact
           items={["All", "Recharges", "Calls"]}
           selected={filter}
           onChange={setFilter}
         />
         <Chips
+          compact
           items={["All", "Completed", "Pending", "Failed"]}
           selected={statusFilter}
           onChange={setStatusFilter}
         />
         {!!activityError && <Notice error>{activityError}</Notice>}
-        {activityLoading ? <LoadingCards count={4} /> : activity
-          .filter((x) =>
-            (filter === "All" || x.kind === filter) &&
-            (statusFilter === "All" || x.status.toLowerCase().includes(statusFilter.toLowerCase()))
-          )
-          .map((x) => (
-            <TransactionItem key={x.id} item={x} />
-          ))}
+        {activityLoading ? <LoadingCards count={4} /> : filteredActivity.length ? (
+          <SettingsGroup>
+            {filteredActivity.map((x) => (
+              <TransactionItem key={x.id} item={x} />
+            ))}
+          </SettingsGroup>
+        ) : null}
         {!activityLoading && !activity.some((x) =>
           (filter === "All" || x.kind === filter) &&
           (statusFilter === "All" || x.status.toLowerCase().includes(statusFilter.toLowerCase()))
@@ -502,7 +512,7 @@ export function Wallet({
     return (
       <Shell title="Review recharge">
         <Modal visible={paymentSuccess !== null} transparent animationType="fade" onRequestClose={() => { setPaymentSuccess(null); go("/wallet"); }}>
-          <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 24, backgroundColor: "rgba(30,18,26,0.65)" }}>
+          <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 24, backgroundColor: c.scrim }}>
             <View accessibilityRole="alert" accessibilityLiveRegion="assertive" style={{ width: "100%", maxWidth: 400, backgroundColor: c.low, borderRadius: 28, padding: 26, alignItems: "center", gap: 16 }}>
               <View style={{ width: 72, height: 72, borderRadius: 36, backgroundColor: c.successSurface, alignItems: "center", justifyContent: "center" }}><Icon name="check-circle" size={38} color={c.success} /></View>
               <T bold size={24} style={{ textAlign: "center" }}>Payment successful</T>
@@ -540,110 +550,73 @@ export function Wallet({
     );
   return (
     <Shell tab="Wallet" refreshing={catalogLoading || activityLoading} onRefresh={refreshWallet}>
-
-      <Card style={{ padding: wideLayout ? 18 : 17, backgroundColor: c.mint, overflow: "hidden", gap: 0, borderColor: "rgba(176,47,70,0.9)", shadowColor: "#5d2434", shadowOpacity: 0.24, shadowRadius: 18, shadowOffset: { width: 0, height: 10 } }}>
+      <View style={{ borderRadius: 24, padding: 20, gap: 14, overflow: "hidden", backgroundColor: c.mint }}>
         <BrandGradient />
-        <Row style={{ justifyContent: "space-between", alignItems: "center" }}>
-          <View style={{ gap: 3 }}>
-            <T mono size={11} bold color="#ffffffaa">AVAILABLE BALANCE</T>
-            <T size={wideLayout ? 29 : 28} bold color="#ffffff">{coins(d.balance)}</T>
-            <T size={12} color="#ffffffaa">Ready for your next conversation</T>
+        <Row style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
+          <View style={{ gap: 2 }}>
+            <T variant="label" color={c.overlayText}>AVAILABLE BALANCE</T>
+            <Row style={{ gap: 8, alignItems: "baseline" }}>
+              <T size={38} color="#ffffff" style={{ fontFamily: fonts.heavy, lineHeight: 44 }}>{d.balance.toLocaleString("en-IN")}</T>
+              <T size={15} color={c.overlayText}>coins</T>
+            </Row>
           </View>
-          <View
-            style={{
-              width: wideLayout ? 52 : 48,
-              height: wideLayout ? 52 : 48,
-              borderRadius: 18,
-              backgroundColor: "rgba(255,255,255,0.12)",
-              alignItems: "center",
-              justifyContent: "center",
-              borderWidth: 1,
-              borderColor: "rgba(255,255,255,0.2)",
-            }}
-          >
-            <CoinStack size={wideLayout ? 30 : 28} />
+          <View style={{ width: 48, height: 48, borderRadius: 16, backgroundColor: "rgba(255,255,255,0.14)", alignItems: "center", justifyContent: "center" }}>
+            <CoinStack size={26} />
           </View>
         </Row>
-      </Card>
-      {d.balance < 20 && (
-        <Notice error>
-          Low balance: add coins before starting a paid call. Your current balance is {coins(d.balance)}.
+        <Row style={{ gap: 8, flexWrap: "wrap" }}>
+          {[
+            ["phone", `Audio ${callCoinsPerMinute("audio")}/min`],
+            ["video", `Video ${callCoinsPerMinute("video")}/min`],
+            ["message-circle", `Message ${MESSAGE_COINS}`],
+          ].map(([icon, label]) => (
+            <Row key={label} style={{ gap: 6, backgroundColor: "rgba(255,255,255,0.14)", borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 }}>
+              <Icon name={icon as never} size={13} color="#fff" />
+              <T size={12} mono color="#fff">{label}</T>
+            </Row>
+          ))}
+        </Row>
+      </View>
+      {d.balance < callCoinsPerMinute("audio") && (
+        <Notice tone="warning" title="Low balance">
+          {`Add coins before starting a call. An audio call needs at least ${callCoinsPerMinute("audio")} coins.`}
         </Notice>
       )}
       <Chips items={["Offers", "Activity"]} selected={homeTab} onChange={(value) => setHomeTab(value as "Activity" | "Offers")} />
       {homeTab === "Offers" && <>
-      <Section title="Choose coins" />
-      {catalogLoading && <T color={c.secondary}>Loading coin packs…</T>}
       {!!catalogError && (
         <>
           <Notice error>{catalogError}</Notice>
           <Button title="Try again" variant="secondary" onPress={refreshWallet} />
         </>
       )}
+      {catalogLoading && <LoadingCards count={2} />}
       {!catalogLoading && !catalogError && !visibleCoinPacks.length && (
-        <T color={c.secondary}>No coin packs are available right now.</T>
+        <Empty icon="credit-card" title="No coin packs right now" message="Please check again a little later." />
       )}
       {!!specialCoinPacks.length && (
-        <Card style={{ padding: 13, gap: 0, backgroundColor: "#fff4d9", borderColor: "#f0bd4b", borderWidth: 1 }}>
-          <Row>
-            <CoinStack size={27} />
-            <View style={{ flex: 1 }}>
-              <T bold>Special offers are here</T>
-              <T size={12} color={c.secondary}>Selected packs include extra bonus coins.</T>
-            </View>
-          </Row>
-        </Card>
+        <Notice tone="warning" title="Special offers are here">Selected packs include extra bonus coins.</Notice>
       )}
-      {!!visibleCoinPacks.length && <Section title="All coin packs" />}
-      <Row style={{ flexWrap: "wrap", justifyContent: "space-between", columnGap: 0, rowGap: 4 }}>
-        {visibleCoinPacks.map(renderCoinPack)}
-      </Row>
-      <T mono size={11} color={c.secondary} style={{ textAlign: "center" }}>
-        10 coins = 1 heart
-      </T>
+      {!!visibleCoinPacks.length && <Section title="Choose a coin pack" />}
+      <View style={{ paddingTop: 6 }}>
+        <Grid minItemWidth={140} maxColumns={4} gap={12}>
+          {visibleCoinPacks.map(renderCoinPack)}
+        </Grid>
+      </View>
       <Button
-        title={`Buy ${selectedPack ? coins(selectedPack.coins + selectedPack.bonus_coins) : "coins"}`}
+        title={selectedPack ? `Buy ${(selectedPack.coins + selectedPack.bonus_coins).toLocaleString("en-IN")} coins · ${money(selectedPack.price_paise / 100)}` : "Choose a coin pack"}
         disabled={catalogLoading || !!catalogError || !selectedPack}
-        icon="credit-card"
+        icon="lock"
+        size="lg"
         onPress={() => go("/wallet/recharge")}
       />
-      <T size={11} color={c.muted} style={{ textAlign: "center" }}>
-        Secure checkout
+      <T variant="caption" color={c.muted} style={{ textAlign: "center" }}>
+        Secure checkout. Coins are added as soon as your payment is confirmed.
       </T>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="View wallet activity"
-        onPress={() => setHomeTab("Activity")}
-        style={({ pressed }) => ({
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 10,
-          padding: 14,
-          borderRadius: 20,
-          backgroundColor: c.low,
-          borderWidth: 1,
-          borderColor: c.line,
-          opacity: pressed ? 0.82 : 1,
-          shadowColor: "#1b1432",
-          shadowOpacity: 0.06,
-          shadowRadius: 14,
-          shadowOffset: { width: 0, height: 8 },
-          elevation: 2,
-        })}
-      >
-        <View style={{ width: 38, height: 38, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: c.high }}>
-          <Icon name="clock" size={17} color={c.mint} />
-        </View>
-        <View style={{ flex: 1 }}>
-          <T bold size={13}>Wallet activity</T>
-          <T size={11} color={c.secondary}>View your purchases and call spending</T>
-        </View>
-        <Icon name="chevron-right" size={18} color={c.secondary} />
-      </Pressable>
       </>}
       {homeTab === "Activity" && <>
       <Section
-        title="Wallet activity"
+        title="Recent activity"
         action="View all"
         onPress={() => go("/wallet/transactions")}
       />
@@ -652,9 +625,13 @@ export function Wallet({
       {!activityLoading && !activityError && !activity.length && (
         <Empty icon="credit-card" title="No wallet activity yet" message="Your purchases and conversation activity will appear here." />
       )}
-      {activity.slice(0, 3).map((x) => (
-        <TransactionItem key={x.id} item={x} />
-      ))}
+      {!!activity.length && (
+        <SettingsGroup>
+          {activity.slice(0, 6).map((x) => (
+            <TransactionItem key={x.id} item={x} />
+          ))}
+        </SettingsGroup>
+      )}
       </>}
     </Shell>
   );
