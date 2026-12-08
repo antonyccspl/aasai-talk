@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { fileSuffix, fileTypeFromSuffix, hasValidFileSignature } from "../_shared/file-validation.ts";
+import { auditLogs, dashboardTrends, liveCalls, memberActivity, validPhone } from "./insights.ts";
 
 const headers = {
   "Access-Control-Allow-Origin": "*",
@@ -1484,7 +1485,7 @@ Deno.serve(async (request) => {
         ),
       });
     }
-    if (action === "list_audit_logs") { requireSuperAdmin(role); requirePage(pages,"Audit log"); const {data,error}=await admin.from("admin_audit_logs").select("id,admin_user_id,action,entity_type,entity_id,before_state,after_state,created_at").order("created_at",{ascending:false}).limit(150);if(error)throw error;return reply({items:data||[]}); }
+    if (action === "list_audit_logs") { requireSuperAdmin(role); requirePage(pages,"Audit log"); return reply(await auditLogs(admin, body)); }
     if (action === "host_document_url") { requireRole(role,["super_admin","moderator"]); requirePage(pages,"Hosts"); const id=typeof body.id === "string"?body.id:""; const kind=body.kind === "aadhaar" || body.kind === "pan" ? body.kind : ""; if(!id || !kind) throw new Error("Choose a Host document."); const {data:application,error}=await admin.from("host_applications").select("phone,application_profile,aadhaar_path,pan_path").eq("id",id).maybeSingle(); if(error||!application) throw error||new Error("Host application not found."); const profile=application.application_profile && typeof application.application_profile === "object" ? application.application_profile as Record<string,unknown> : {}; const path=typeof profile[`${kind}Path`] === "string" ? profile[`${kind}Path`] : kind === "aadhaar" ? application.aadhaar_path : application.pan_path; if(typeof path !== "string" || !path) throw new Error("This legacy application has a document name only; no secure file was uploaded."); const {data:signed,error:signedError}=await admin.storage.from("host-verification").createSignedUrl(path,60); if(signedError||!signed?.signedUrl) throw signedError||new Error("Unable to prepare the document."); await admin.from("admin_audit_logs").insert({admin_user_id:user.id,action:"host_verification_document_viewed",entity_type:"host_application",entity_id:id,after_state:{kind}}); return reply({url:signed.signedUrl}); }
     if (action === "list_coin_packs") { requireRole(role,["super_admin","finance_admin"]); requirePage(pages,"Coin packs"); const {data,error}=await admin.from("coin_packs").select("*").order("sort_order",{ascending:true}).limit(100);if(error)throw error;return reply({items:data||[]}); }
     if (action === "set_coin_pack_active") { requireRole(role,["super_admin","finance_admin"]); requirePage(pages,"Coin packs"); const id=typeof body.id === "string"?body.id:""; const active=typeof body.active === "boolean"?body.active:null; if(!id || active === null) throw new Error("Choose a coin pack and activation state."); const {error}=await admin.from("coin_packs").update({active}).eq("id",id); if(error)throw error; await admin.from("admin_audit_logs").insert({admin_user_id:user.id,action:"coin_pack_activation_changed",entity_type:"coin_pack",entity_id:id,after_state:{active}}); return reply({ok:true}); }
@@ -1649,6 +1650,21 @@ Deno.serve(async (request) => {
       const withdrawals_completed = (withdrawals || []).filter((withdrawal) => withdrawal.status === "completed").length;
       const call_seconds = (calls || []).reduce((total, call) => total + Math.max(0, Number(call.duration_seconds || 0)), 0);
       return reply({ metrics: { hosts_pending: hostsPending.count || 0, active_hosts: activeHosts.count || 0, payouts_pending: payoutsPending.count || 0, safety_pending: safetyPending.count || 0, users_total: usersTotal.count || 0, payments_pending: paymentsPending.count || 0, revenue_paise, coins_sold, call_seconds, host_earnings_paise, withdrawals_completed_paise, withdrawals_completed, new_users: newUsers || 0, range_days: body.all_time === true ? 0 : days, range_start: requestedStart || null, range_end: requestedEnd || null } });
+    }
+    if (action === "dashboard_trends") {
+      requirePage(pages, "Overview");
+      return reply(await dashboardTrends(admin, body));
+    }
+    if (action === "live_calls") {
+      requirePage(pages, "Overview");
+      return reply(await liveCalls(admin));
+    }
+    if (action === "member_activity") {
+      requireRole(role, ["super_admin", "moderator", "support", "finance_admin"]);
+      if (!pages.includes("Users") && !pages.includes("Hosts")) throw new Error("Your administrator access does not include member records.");
+      const phone = validPhone(body.phone);
+      if (!phone) throw new Error("Choose a valid member.");
+      return reply(await memberActivity(admin, phone, pages));
     }
     if (action === "live_presence") {
       requirePage(pages, "Overview");
