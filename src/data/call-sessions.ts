@@ -1,4 +1,32 @@
+import { AppState, Platform } from "react-native";
 import { supabase } from "./supabase";
+
+const INCOMING_CALL_POLL_VISIBLE_MS = 1500;
+const INCOMING_CALL_POLL_BACKGROUND_MS = 4000;
+const CALL_STATE_POLL_MS = 1000;
+
+function appIsVisible() {
+  if (Platform.OS === "web")
+    return typeof document === "undefined" || document.visibilityState === "visible";
+  return AppState.currentState === "active";
+}
+
+/** Calls onResume whenever the app returns to the foreground. */
+function onAppResume(onResume: () => void) {
+  const subscription = AppState.addEventListener("change", (state) => {
+    if (state === "active") onResume();
+  });
+  const handleVisibility = () => {
+    if (document.visibilityState === "visible") onResume();
+  };
+  if (Platform.OS === "web" && typeof document !== "undefined")
+    document.addEventListener("visibilitychange", handleVisibility);
+  return () => {
+    subscription.remove();
+    if (Platform.OS === "web" && typeof document !== "undefined")
+      document.removeEventListener("visibilitychange", handleVisibility);
+  };
+}
 
 export type CallType = "audio" | "video";
 export type CallSessionStatus =
@@ -474,34 +502,47 @@ export function subscribeToIncomingCalls(
       room_id: row.room_id,
     });
   };
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const schedule = () => {
+    if (!active) return;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(
+      () => void poll(),
+      appIsVisible()
+        ? INCOMING_CALL_POLL_VISIBLE_MS
+        : INCOMING_CALL_POLL_BACKGROUND_MS,
+    );
+  };
   const poll = async () => {
-    if (!active || polling) return;
+    if (!active) return;
+    if (polling) return schedule();
     polling = true;
     try {
       const { data, error } = await supabase.rpc("get_incoming_phone_call", {
         input_phone: phone,
       });
-      if (error) {
-        console.error("Failed to poll incoming calls:", error);
-        return;
-      }
-      notify(data);
+      if (error) console.error("Failed to poll incoming calls:", error);
+      else notify(data);
     } catch (error) {
       if (active) console.warn("Incoming call refresh failed:", error);
     } finally {
       polling = false;
+      schedule();
     }
   };
-  void poll();
   // The RPC is the authorized signaling path. Direct Realtime table events
   // require table read access that phone-login Hosts intentionally do not have.
-  const pollTimer = setInterval(() => void poll(), 750);
+  // Background alerts are delivered by push, so polling slows while hidden and
+  // checks immediately when the app returns to the foreground.
+  void poll();
+  const stopResume = onAppResume(() => void poll());
   let cleanedUp = false;
   return () => {
     if (cleanedUp) return;
     cleanedUp = true;
     active = false;
-    clearInterval(pollTimer);
+    if (timer) clearTimeout(timer);
+    stopResume();
   };
 }
 
@@ -515,70 +556,89 @@ export function subscribeToPhoneCall(
   );
 }
 
+type CallStateWatcher = {
+  listeners: Map<(state: PhoneCallState) => void, string>;
+  lastState: PhoneCallState | null;
+  polling: boolean;
+  timer: ReturnType<typeof setInterval>;
+};
+
+const callStateWatchers = new Map<string, CallStateWatcher>();
+
+const callStateKey = (state: PhoneCallState) =>
+  `${state.status}:${state.callType}:${state.videoUpgradeRequestedBy ?? ""}`;
+
+function deliverCallState(
+  watcher: CallStateWatcher,
+  listener: (state: PhoneCallState) => void,
+  state: PhoneCallState,
+) {
+  const key = callStateKey(state);
+  if (!watcher.listeners.has(listener) || watcher.listeners.get(listener) === key)
+    return;
+  watcher.listeners.set(listener, key);
+  listener(state);
+}
+
+async function pollCallState(watcherKey: string, sessionId: string, phone: string) {
+  const watcher = callStateWatchers.get(watcherKey);
+  if (!watcher || watcher.polling) return;
+  watcher.polling = true;
+  try {
+    const state = await fetchPhoneCallState(sessionId, phone);
+    if (callStateWatchers.get(watcherKey) !== watcher) return;
+    watcher.lastState = state;
+    for (const listener of [...watcher.listeners.keys()])
+      deliverCallState(watcher, listener, state);
+  } catch (error) {
+    if (callStateWatchers.get(watcherKey) === watcher)
+      console.warn("Call status refresh failed:", error);
+  } finally {
+    watcher.polling = false;
+  }
+}
+
+/**
+ * Watches a call through the participant RPC. Phone-login participants cannot
+ * SELECT call_sessions through RLS, so Realtime table events never arrive and
+ * polling is the signal. Every subscriber to the same call shares one poll.
+ */
 export function subscribeToPhoneCallState(
   sessionId: string,
   phone: string,
   onState: (state: PhoneCallState) => void,
 ) {
-  let active = true;
-  let polling = false;
-  let previous = "";
-  const notify = (state: PhoneCallState) => {
-    const key = `${state.status}:${state.callType}:${state.videoUpgradeRequestedBy ?? ""}`;
-    if (active && key !== previous) {
-      previous = key;
-      onState(state);
-    }
-  };
-  // The phone-login prototype cannot read call_sessions through RLS.
-  // Poll the participant RPC as well as listening for realtime changes.
-  const poll = async () => {
-    if (!active || polling) return;
-    polling = true;
-    try {
-      notify(await fetchPhoneCallState(sessionId, phone));
-    } catch (error) {
-      if (active) console.warn("Call status refresh failed:", error);
-    } finally {
-      polling = false;
-    }
-  };
-  void poll();
-  // Phone-login participants cannot SELECT call_sessions directly through RLS.
-  // Keep the authorized signal responsive so a remote end action tears down
-  // the other device's call promptly, including while its call screen is open.
-  const timer = setInterval(() => void poll(), 500);
-  const channel = supabase
-    .channel(`call-status-${sessionId}-${Date.now()}`)
-    .on(
-      "postgres_changes",
-      {
-        event: "UPDATE",
-        schema: "public",
-        table: "call_sessions",
-        filter: `id=eq.${sessionId}`,
-      },
-      (payload) => {
-        if (!active) return;
-        const row = payload.new as Record<string, unknown>;
-        const status = row.status;
-        const callType = row.call_type;
-        if (
-          (status === "ringing" ||
-            status === "connected" ||
-            status === "ended" ||
-            status === "missed" ||
-            status === "rejected" ||
-            status === "cancelled") &&
-          (callType === "audio" || callType === "video")
-        )
-          notify({ status, callType });
-      },
-    )
-    .subscribe();
+  const watcherKey = `${sessionId}:${phone}`;
+  let watcher = callStateWatchers.get(watcherKey);
+  if (!watcher) {
+    const created: CallStateWatcher = {
+      listeners: new Map(),
+      lastState: null,
+      polling: false,
+      timer: setInterval(
+        () => void pollCallState(watcherKey, sessionId, phone),
+        CALL_STATE_POLL_MS,
+      ),
+    };
+    callStateWatchers.set(watcherKey, created);
+    watcher = created;
+  }
+  const current = watcher;
+  const listener = (state: PhoneCallState) => onState(state);
+  current.listeners.set(listener, "");
+  if (current.lastState) {
+    const known = current.lastState;
+    queueMicrotask(() => deliverCallState(current, listener, known));
+  }
+  void pollCallState(watcherKey, sessionId, phone);
+  let unsubscribed = false;
   return () => {
-    active = false;
-    clearInterval(timer);
-    void supabase.removeChannel(channel);
+    if (unsubscribed) return;
+    unsubscribed = true;
+    current.listeners.delete(listener);
+    if (current.listeners.size === 0 && callStateWatchers.get(watcherKey) === current) {
+      clearInterval(current.timer);
+      callStateWatchers.delete(watcherKey);
+    }
   };
 }

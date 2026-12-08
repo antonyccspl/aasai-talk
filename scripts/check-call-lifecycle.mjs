@@ -11,9 +11,15 @@ const context = vm.createContext({
   supabase: {rpc: (...args) => rpc(...args), channel: () => channel, removeChannel: async () => {}},
   setInterval: fn => { timers.add(fn); return fn; },
   clearInterval: fn => timers.delete(fn),
+  setTimeout: fn => { timers.add(fn); return fn; },
+  clearTimeout: fn => timers.delete(fn),
+  queueMicrotask,
+  Platform: {OS: 'android'},
+  AppState: {currentState: 'active', addEventListener: () => ({remove() {}})},
 });
 const source = readFileSync(new URL('../src/data/call-sessions.ts', import.meta.url), 'utf8')
-  .replace('import { supabase } from "./supabase";', '');
+  .replace('import { supabase } from "./supabase";', '')
+  .replace('import { AppState, Platform } from "react-native";', '');
 vm.runInContext(ts.transpile(source, {module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022}), context);
 const api = context.exports;
 const flush = () => new Promise(resolve => setImmediate(resolve));
@@ -52,3 +58,23 @@ assert.deepEqual(statuses, ['ringing', 'cancelled']);
 stopStatus();
 assert.equal(timers.size, 0);
 console.log('PASS: caller cancellation delivered without duplicate status notifications');
+
+let statusRequests = 0;
+const first = [];
+const second = [];
+rpc = async () => { statusRequests++; return {error:null, data:{status:'connected', call_type:'audio'}}; };
+const stopFirst = api.subscribeToPhoneCallState('shared', '+910000000000', state => first.push(state.status));
+const stopSecond = api.subscribeToPhoneCallState('shared', '+910000000000', state => second.push(state.status));
+await flush();
+assert.equal(timers.size, 1, 'Subscribers to one call share a single poll timer');
+statusRequests = 0;
+for (const tick of timers) tick();
+await flush();
+assert.equal(statusRequests, 1, 'One request per tick regardless of subscriber count');
+assert.deepEqual(first, ['connected']);
+assert.deepEqual(second, ['connected']);
+stopFirst();
+assert.equal(timers.size, 1, 'Poll continues while a subscriber remains');
+stopSecond();
+assert.equal(timers.size, 0, 'Poll stops after the last subscriber leaves');
+console.log('PASS: shared call-state poll across subscribers');

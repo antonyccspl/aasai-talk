@@ -1,6 +1,11 @@
 import Constants from "expo-constants";
 import * as SecureStore from "expo-secure-store";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
+import {
+  endAndroidCallUi,
+  setupAndroidCallAccount,
+  showAndroidIncomingCallUi,
+} from "./android-incoming-calls";
 import { supabasePublishableKey, supabaseUrl } from "./supabase-config";
 
 export type PushPreferences = {
@@ -11,6 +16,9 @@ export type PushPreferences = {
 };
 
 const tokenStorageKey = "aasai-expo-push-token";
+const pushyTokenStorageKey = "aasai-pushy-device-token";
+const callUuidPattern = /^[0-9a-f-]{36}$/i;
+let androidPushListenerRegistered = false;
 
 function iosNeedsHomeScreenInstall() {
   const isIOS =
@@ -25,6 +33,91 @@ function iosNeedsHomeScreenInstall() {
 
 function notificationsModule() {
   return require("expo-notifications") as typeof import("expo-notifications");
+}
+
+function pushyModule() {
+  return require("pushy-react-native") as typeof import("pushy-react-native");
+}
+
+function parsePushyPayload(value: string | object): Record<string, unknown> | null {
+  let payload: unknown = value;
+  if (typeof value === "string") {
+    try {
+      payload = JSON.parse(value);
+    } catch (error) {
+      console.warn("Ignoring an invalid Pushy notification payload:", error);
+      return null;
+    }
+  }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload))
+    return null;
+  return payload as Record<string, unknown>;
+}
+
+export function registerAndroidPushListener() {
+  if (Platform.OS !== "android" || androidPushListenerRegistered) return;
+  androidPushListenerRegistered = true;
+  const Pushy = pushyModule().default;
+  Pushy.toggleFCM(false);
+  Pushy.setNotificationListener(async (value) => {
+    const payload = parsePushyPayload(value);
+    if (!payload) return;
+    if (payload.type === "call_ended") {
+      if (typeof payload.eventId === "string" && callUuidPattern.test(payload.eventId))
+        endAndroidCallUi(payload.eventId);
+      return;
+    }
+    if (payload.type === "incoming_call") {
+      const callId = payload.eventId;
+      const expiresAt = typeof payload.expiresAt === "string"
+        ? Date.parse(payload.expiresAt)
+        : Number.NaN;
+      if (
+        typeof callId !== "string" ||
+        !callUuidPattern.test(callId) ||
+        !Number.isFinite(expiresAt) ||
+        expiresAt <= Date.now() ||
+        (payload.callType !== "audio" && payload.callType !== "video")
+      )
+        return;
+      let shown = false;
+      try {
+        shown = showAndroidIncomingCallUi(
+          callId,
+          typeof payload.callerName === "string"
+            ? payload.callerName.slice(0, 80)
+            : "Aasai Talk member",
+          payload.callType,
+        );
+      } catch (error) {
+        console.error("Unable to display the Android incoming-call screen:", error);
+      }
+      if (!shown) {
+        if (AppState.currentState !== "active")
+          Pushy.notify(
+            "Incoming call",
+            "A caller is trying to reach you.",
+            payload,
+          );
+      }
+      return;
+    }
+    Pushy.notify(
+      typeof payload.title === "string" ? payload.title : "Aasai Talk",
+      typeof payload.message === "string"
+        ? payload.message
+        : "You have a new notification.",
+      payload,
+    );
+  });
+}
+
+export function startAndroidPushListener() {
+  if (Platform.OS !== "android") return;
+  const Pushy = pushyModule().default;
+  Pushy.toggleFCM(false);
+  Pushy.toggleForegroundService(true);
+  Pushy.listen();
 }
 
 async function requestPushAction(idToken: string, action: string, payload: Record<string, unknown> = {}) {
@@ -58,12 +151,35 @@ async function requestPushAction(idToken: string, action: string, payload: Recor
 export async function registerPushDevice(idToken: string, preferences: PushPreferences) {
   if (Platform.OS === "web") return null;
   if (Platform.OS === "android") {
-    const storedToken = await SecureStore.getItemAsync(tokenStorageKey);
-    if (storedToken) {
-      await requestPushAction(idToken, "unregister", { expo_push_token: storedToken });
+    const oldExpoToken = await SecureStore.getItemAsync(tokenStorageKey);
+    if (oldExpoToken) {
+      await requestPushAction(idToken, "unregister", {
+        provider: "expo",
+        push_token: oldExpoToken,
+      });
       await SecureStore.deleteItemAsync(tokenStorageKey);
     }
-    return null;
+    let permission = await notificationsModule().getPermissionsAsync();
+    if (!permission.granted)
+      permission = await notificationsModule().requestPermissionsAsync();
+    if (!permission.granted) return null;
+
+    await setupAndroidCallAccount();
+    const Pushy = pushyModule().default;
+    Pushy.toggleFCM(false);
+    Pushy.toggleForegroundService(true);
+    Pushy.listen();
+    const pushToken = await Pushy.register();
+    if (!pushToken)
+      throw new Error("Pushy did not return a device token.");
+    await SecureStore.setItemAsync(pushyTokenStorageKey, pushToken);
+    await requestPushAction(idToken, "register", {
+      push_token: pushToken,
+      provider: "pushy",
+      platform: "android",
+      preferences,
+    });
+    return pushToken;
   }
   const Notifications = notificationsModule();
   let permission = await Notifications.getPermissionsAsync();
@@ -76,7 +192,8 @@ export async function registerPushDevice(idToken: string, preferences: PushPrefe
 
   const expoPushToken = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
   await requestPushAction(idToken, "register", {
-    expo_push_token: expoPushToken,
+    push_token: expoPushToken,
+    provider: "expo",
     platform: Platform.OS,
     preferences,
   });
@@ -137,6 +254,49 @@ export async function sendBrowserCallPushTest(idToken: string) {
     throw new Error("The browser test alert was not accepted.");
 }
 
+export async function sendAndroidCallPushTest(idToken: string) {
+  if (Platform.OS !== "android")
+    throw new Error("Android call-alert tests are only available on Android.");
+  const result = await requestPushAction(idToken, "test_pushy");
+  if (
+    !result ||
+    typeof result !== "object" ||
+    !("sent" in result) ||
+    typeof result.sent !== "number" ||
+    result.sent < 1
+  )
+    throw new Error("The Android call-alert test was not accepted.");
+}
+
+export async function fetchAndroidIncomingCallDetails(
+  idToken: string,
+  callId: string,
+) {
+  if (!callUuidPattern.test(callId))
+    throw new Error("The incoming call is invalid.");
+  const result = await requestPushAction(idToken, "incoming_call_details", {
+    session_id: callId,
+  });
+  if (!result || typeof result !== "object" || !("active" in result) ||
+      typeof result.active !== "boolean")
+    throw new Error("The incoming call details could not be loaded.");
+  if (!result.active) return null;
+  if (
+    !("caller_phone" in result) ||
+    typeof result.caller_phone !== "string" ||
+    !("caller_name" in result) ||
+    typeof result.caller_name !== "string" ||
+    !("call_type" in result) ||
+    (result.call_type !== "audio" && result.call_type !== "video")
+  )
+    throw new Error("The server returned invalid incoming call details.");
+  return {
+    callerPhone: result.caller_phone,
+    callerName: result.caller_name,
+    callType: result.call_type,
+  } as const;
+}
+
 export async function unregisterBrowserCallPush(idToken: string) {
   if (
     Platform.OS !== "web"
@@ -182,15 +342,40 @@ export async function fetchPushPreferences(idToken: string): Promise<PushPrefere
 
 export async function unregisterPushDevice(idToken: string) {
   if (Platform.OS === "web") return;
+  if (Platform.OS === "android") {
+    const pushyToken = await SecureStore.getItemAsync(pushyTokenStorageKey);
+    if (pushyToken) {
+      await requestPushAction(idToken, "unregister", {
+        provider: "pushy",
+        push_token: pushyToken,
+      });
+      const Pushy = pushyModule().default;
+      Pushy.unregister();
+      Pushy.toggleForegroundService(false);
+      await SecureStore.deleteItemAsync(pushyTokenStorageKey);
+    }
+    const oldExpoToken = await SecureStore.getItemAsync(tokenStorageKey);
+    if (oldExpoToken) {
+      await requestPushAction(idToken, "unregister", {
+        provider: "expo",
+        push_token: oldExpoToken,
+      });
+      await SecureStore.deleteItemAsync(tokenStorageKey);
+    }
+    return;
+  }
   const expoPushToken = await SecureStore.getItemAsync(tokenStorageKey);
   if (!expoPushToken) return;
-  await requestPushAction(idToken, "unregister", { expo_push_token: expoPushToken });
+  await requestPushAction(idToken, "unregister", {
+    provider: "expo",
+    push_token: expoPushToken,
+  });
   await SecureStore.deleteItemAsync(tokenStorageKey);
 }
 
 export async function sendPushEvent(
   idToken: string,
-  event: "incoming_call" | "message" | "wallet",
+  event: "incoming_call" | "call_ended" | "message" | "wallet",
   eventId: string,
   source?: "call" | "message",
 ) {

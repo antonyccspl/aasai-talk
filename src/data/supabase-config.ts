@@ -4,6 +4,7 @@ export const supabaseUrl = (process.env.EXPO_PUBLIC_SUPABASE_URL || '').replace(
   '',
 );
 export const supabasePublishableKey =
+  process.env.EXPO_PUBLIC_LANDING_SUPABASE_PUBLISHABLE_KEY ||
   process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY || '';
 
 export function assertSupabaseConfig() {

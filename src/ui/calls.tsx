@@ -500,6 +500,7 @@ function CallScreenContent({
       sessionId ||
       (d.active && /^[0-9a-f-]{36}$/.test(d.active.id) ? d.active.id : "");
     let settledCharge: number | undefined;
+    let callStatusUpdated = false;
     if (auth.demoPhone && activeSessionId) {
       try {
         await updatePhoneCall(
@@ -514,6 +515,7 @@ function CallScreenContent({
                 : "cancelled",
           d.active?.seconds ?? 0,
         );
+        callStatusUpdated = true;
         if (isMalePayer) {
           const settlement = await settlePhoneCall(
             activeSessionId,
@@ -536,6 +538,13 @@ function CallScreenContent({
       } catch (error) {
         console.error("Failed to close and settle call:", error);
       }
+    }
+    if (callStatusUpdated && auth.demoPhone && activeSessionId) {
+      void auth.getIdentityToken()
+        .then((token) => sendPushEvent(token, "call_ended", activeSessionId))
+        .catch((error: unknown) =>
+          console.warn("Unable to notify the other device that the call ended:", error),
+        );
     }
     if (d.active) d.finishCall(status, settledCharge);
     else

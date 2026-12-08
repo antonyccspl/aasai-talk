@@ -1,6 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { phoneAuthStatus, verifyPhoneSession } from "../_shared/phone-auth.ts";
-import { fileSuffix, hasValidFileSignature } from "../_shared/file-validation.ts";
+import { detectFileType, fileSuffix } from "../_shared/file-validation.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -66,21 +66,28 @@ Deno.serve(async (request) => {
       return reply({ error: "Unsupported moderation action." }, 400);
 
     const file = form.get("photo");
-    if (!(file instanceof File) || !supportedTypes.has(file.type) || file.size < 1 || file.size > 5 * 1024 * 1024)
-      return reply({ error: "Use a JPG, PNG, or WEBP image smaller than 5 MB." }, 400);
+    if (!(file instanceof File) || file.size < 1)
+      return reply({ error: "The selected photo could not be read. Please choose it again." }, 400);
+    if (file.size > 5 * 1024 * 1024)
+      return reply({ error: "This photo is larger than 5 MB. Choose a smaller photo." }, 413);
 
+    // Classify by content: phones often report an empty or generic MIME type.
     const bytes = new Uint8Array(await file.arrayBuffer());
-    if (!hasValidFileSignature(bytes, file.type))
-      return reply({ error: "The selected photo does not match its image type." }, 400);
+    const detectedType = detectFileType(bytes);
+    if (detectedType === "image/heic")
+      return reply({ error: "HEIC photos are not supported. Take a new photo or choose a JPG or PNG." }, 415);
+    if (!detectedType || !supportedTypes.has(detectedType))
+      return reply({ error: "Choose a JPG, PNG, or WEBP photo." }, 415);
+    const photoType = detectedType;
     const admin = adminClient();
     const digits = identity.phone.replace(/\D/g, "");
-    const path = `${digits}/${crypto.randomUUID()}.${fileSuffix(file.type)}`;
+    const path = `${digits}/${crypto.randomUUID()}.${fileSuffix(photoType)}`;
 
     if (publishProfilePhoto) {
       const { error: uploadError } = await admin.storage.from("host-photos").upload(
         path,
         bytes,
-        { contentType: file.type, upsert: false },
+        { contentType: photoType, upsert: false },
       );
       if (uploadError) throw uploadError;
 
@@ -115,7 +122,7 @@ Deno.serve(async (request) => {
     if (existing) return profilePhotoResult(existing);
 
     const upload = await admin.storage.from("moderation-media").upload(path, bytes, {
-      contentType: file.type,
+      contentType: photoType,
       upsert: false,
     });
     if (upload.error) throw upload.error;
@@ -127,7 +134,7 @@ Deno.serve(async (request) => {
         content_type: "profile_photo",
         storage_bucket: "moderation-media",
         storage_path: path,
-        media_type: file.type,
+        media_type: photoType,
         content_sha256: contentSha256,
         scan_provider: "manual",
         provider_result: { review_method: "super_admin_queue" },

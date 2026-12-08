@@ -1,6 +1,6 @@
 {
   "name": "aasai-talk",
-  "main": "expo-router/entry",
+  "main": "src/App.tsx",
   "version": "1.0.0",
   "dependencies": {
     "@expo-google-fonts/figtree": "^0.4.1",
@@ -35,6 +35,7 @@
     "expo-task-manager": "~57.0.21",
     "expo-web-browser": "~57.0.3",
     "protobufjs": "^7.6.6",
+    "pushy-react-native": "1.0.63",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "react-native": "0.86.3",

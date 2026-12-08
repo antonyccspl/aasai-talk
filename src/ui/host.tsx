@@ -77,7 +77,7 @@ function DocumentUpload({
     setError("");
     try {
       const result = await DocumentPicker.getDocumentAsync({
-        type: ["image/*", "application/pdf"],
+        type: ["image/jpeg", "image/png", "image/webp", "application/pdf"],
         copyToCacheDirectory: true,
       });
       if (!result.canceled && result.assets[0]) {
@@ -85,8 +85,7 @@ function DocumentUpload({
         const document = await uploadHostVerificationDocument(
           await getIdentityToken(),
           kind,
-          asset.uri,
-          asset.name,
+          asset,
         );
         onChange(document);
       }
@@ -143,6 +142,7 @@ export function HostApplication() {
   const auth = useAuth();
   const [step, setStep] = useState(0);
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const form = { ...d.hostDraft, languages: d.profile.languages };
   const update = (value: Partial<typeof form>) => {
     d.setHostDraft({ ...form, ...value });
@@ -280,11 +280,13 @@ export function HostApplication() {
           </T>
           <T>{form.interests.join(", ")}</T>
           <T color={c.secondary}>
-            Your earnings depend on the time you spend in calls each day.
+            You earn ₹5 per audio minute and ₹10 per video minute.
           </T>
           <Button
-            title="Submit"
+            title={submitting ? "Submitting…" : "Submit"}
+            disabled={submitting}
             onPress={() => {
+              if (submitting) return;
               if (!d.photo) {
                 setError("Add a clear profile photo before submitting your Host application.");
                 return;
@@ -294,6 +296,8 @@ export function HostApplication() {
                 return;
               }
               d.setHostDraft(form);
+              setError("");
+              setSubmitting(true);
               void auth
                 .getIdentityToken()
                 .then((token) =>
@@ -315,7 +319,8 @@ export function HostApplication() {
                       ? submitError.message
                       : "We could not submit your Host application. Please try again.",
                   );
-                });
+                })
+                .finally(() => setSubmitting(false));
             }}
           />
         </Card>

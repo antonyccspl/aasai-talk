@@ -124,6 +124,9 @@ Android push notifications and background call alerts are disabled. Do not add
    the same public values used by the working app. Add them to **preview** too
    if you will run preview builds. Do not upload a Supabase service-role key or
    any server credential; `EXPO_PUBLIC_` values are embedded in the app.
+   The `landing-preview` profile uses its own
+   `EXPO_PUBLIC_LANDING_SUPABASE_PUBLISHABLE_KEY` override so the landing APK
+   can use the v1.1 project without changing the shared preview environment.
 3. Build and install a test APK:
 
    ```bash

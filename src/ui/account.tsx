@@ -24,6 +24,7 @@ import {
   registerBrowserCallPush,
   registerPushDevice,
   requestBrowserCallPushPermission,
+  sendAndroidCallPushTest,
   sendBrowserCallPushTest,
   showPushTestNotification,
   updatePushPreferences,
@@ -1914,9 +1915,56 @@ export function Settings({
           <Notice error>{privacyError}</Notice>
         ) : null}
         {mode === "notifications" && Platform.OS === "android" && (
-          <Notice>
-            Android remote push notifications and background call alerts are disabled. Keep Aasai Talk open to receive calls and messages.
-          </Notice>
+          <Card style={{ gap: 10 }}>
+            <T bold size={15}>Android background call alerts</T>
+            <T size={12} color={c.muted}>
+              Enable Pushy call alerts and Android Phone account access to hear incoming calls while Aasai Talk is swiped away. An ongoing notification helps Android keep the push connection active. Force-stop, lost connectivity, disabled notifications, or some battery restrictions can still prevent alerts.
+            </T>
+            <Button
+              title={pushBusy ? "Enabling…" : "Enable Android call alerts"}
+              icon="bell"
+              disabled={pushBusy || !auth.demoPhone}
+              onPress={() => {
+                setPushBusy(true);
+                setPushMessage("");
+                void auth.getIdentityToken()
+                  .then((idToken) => registerPushDevice(idToken, {
+                    calls: d.prefs["Call alerts"] !== false,
+                    messages: d.prefs["Message alerts"] !== false,
+                    wallet: d.prefs["Payment updates"] !== false,
+                    announcements: d.prefs.Announcements !== false,
+                  }))
+                  .then((token) => setPushMessage(token
+                    ? "Android call alerts are enabled on this device."
+                    : "Allow notifications in Android settings, then try again."))
+                  .catch((error: unknown) => setPushMessage(
+                    error instanceof Error ? error.message : "Unable to enable Android call alerts.",
+                  ))
+                  .finally(() => setPushBusy(false));
+              }}
+            />
+            <Button
+              title={pushBusy ? "Sending…" : "Send Android test alert"}
+              variant="secondary"
+              disabled={pushBusy || !auth.demoPhone}
+              onPress={() => {
+                setPushBusy(true);
+                setPushMessage("");
+                void auth.getIdentityToken()
+                  .then(sendAndroidCallPushTest)
+                  .then(() => setPushMessage("A test alert was sent. Check this device's notifications."))
+                  .catch((error: unknown) => setPushMessage(
+                    error instanceof Error ? error.message : "Unable to send the Android test alert.",
+                  ))
+                  .finally(() => setPushBusy(false));
+              }}
+            />
+            {pushMessage ? (
+              <Notice tone={/enabled|test alert.*sent/i.test(pushMessage) ? "success" : /allow|phone accounts|permission/i.test(pushMessage) ? "warning" : "error"}>
+                {pushMessage}
+              </Notice>
+            ) : null}
+          </Card>
         )}
         {mode === "notifications" && Platform.OS === "ios" && (
           <>
