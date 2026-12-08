@@ -10,6 +10,7 @@ const callUuidPattern = /^[0-9a-f-]{36}$/i;
 const listeners = new Set<(action: AndroidCallAction) => void>();
 const pendingActions: AndroidCallAction[] = [];
 const seenActions = new Set<string>();
+const answeredCalls = new Set<string>();
 let callKeepEventsRegistered = false;
 
 function callKeepModule(): CallKeepModule {
@@ -18,6 +19,7 @@ function callKeepModule(): CallKeepModule {
 
 function publishCallAction(action: AndroidCallAction) {
   if (!callUuidPattern.test(action.callId)) return;
+  if (action.action === "answer") answeredCalls.add(action.callId);
   const key = `${action.action}:${action.callId}`;
   if (seenActions.has(key)) return;
   seenActions.add(key);
@@ -63,6 +65,11 @@ export function registerAndroidCallKeepEvents() {
     });
 }
 
+/** True once the host answered this call on the Android call screen. */
+export function androidCallWasAnswered(callId: string) {
+  return answeredCalls.has(callId);
+}
+
 export function subscribeToAndroidCallActions(
   listener: (action: AndroidCallAction) => void,
 ) {
@@ -74,34 +81,72 @@ export function subscribeToAndroidCallActions(
   return () => listeners.delete(listener);
 }
 
+const callKeepAndroidOptions = {
+  alertTitle: "Allow incoming calls",
+  alertDescription: "Enable Aasai Talk in Android Phone accounts to show incoming calls over other apps.",
+  cancelButton: "Cancel",
+  okButton: "Continue",
+  additionalPermissions: [],
+  selfManaged: false,
+  endCallsWhenReactNativeStops: false,
+  foregroundService: {
+    channelId: "com.aasaitalk.calls",
+    channelName: "Aasai Talk calls",
+    notificationTitle: "Aasai Talk call in progress",
+    notificationIcon: "ic_launcher",
+    foregroundServiceType: 132,
+  },
+};
+
+/**
+ * Sets up the Android Phone account for the full-screen call screen. This can
+ * show permission prompts and the "Allow incoming calls" dialog, so call it
+ * only from a button. Returns whether the full-screen call screen is ready.
+ */
 export async function setupAndroidCallAccount() {
   if (Platform.OS !== "android")
     throw new Error("Android call alerts are only available on Android.");
   const callKeep = callKeepModule().default;
-  await callKeep.setup({
-    ios: { appName: "Aasai Talk" },
-    android: {
-      alertTitle: "Allow incoming calls",
-      alertDescription: "Enable Aasai Talk in Android Phone accounts to show incoming calls over other apps.",
-      cancelButton: "Cancel",
-      okButton: "Continue",
-      additionalPermissions: [],
-      selfManaged: false,
-      endCallsWhenReactNativeStops: false,
-      foregroundService: {
-        channelId: "com.aasaitalk.calls",
-        channelName: "Aasai Talk calls",
-        notificationTitle: "Aasai Talk call in progress",
-        notificationIcon: "ic_launcher",
-        foregroundServiceType: 132,
-      },
-    },
-  });
-  if (!(await callKeep.checkPhoneAccountEnabled()))
-    throw new Error("Enable Aasai Talk in Android Phone accounts, then tap Enable call alerts again.");
+  try {
+    await callKeep.setup({
+      ios: { appName: "Aasai Talk" },
+      android: callKeepAndroidOptions,
+    });
+  } catch {
+    // The member closed the "Allow incoming calls" dialog. Calls still ring
+    // through the notification fallback.
+  }
+  return androidCallScreenReady();
 }
 
-export function showAndroidIncomingCallUi(
+/** Registers the Phone account without any prompt, for automatic setup. */
+export function registerAndroidCallAccountQuietly() {
+  if (Platform.OS !== "android") return;
+  try {
+    callKeepModule().default.registerPhoneAccount({
+      ios: { appName: "Aasai Talk" },
+      android: callKeepAndroidOptions,
+    });
+  } catch (error) {
+    console.warn("Unable to register the Android Phone account:", error);
+  }
+}
+
+/**
+ * True when Android will show the full-screen call screen: the Phone account
+ * is enabled and its permissions are granted. Otherwise displayIncomingCall
+ * is silently ignored, so callers must use the notification fallback.
+ */
+export async function androidCallScreenReady() {
+  if (Platform.OS !== "android") return false;
+  try {
+    return (await callKeepModule().default.checkPhoneAccountEnabled()) === true;
+  } catch {
+    return false;
+  }
+}
+
+export async function showAndroidIncomingCallUi(
   callId: string,
   callerName: string,
   callType: "audio" | "video",
@@ -109,7 +154,8 @@ export function showAndroidIncomingCallUi(
   if (
     Platform.OS !== "android" ||
     AppState.currentState === "active" ||
-    !callUuidPattern.test(callId)
+    !callUuidPattern.test(callId) ||
+    !(await androidCallScreenReady())
   )
     return false;
   callKeepModule().default.displayIncomingCall(

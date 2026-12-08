@@ -17,9 +17,9 @@ import {
   acknowledgeIncomingCall,
 } from "@/data/host-presence";
 import {
+  ensureAndroidCallAlerts,
   fetchAndroidIncomingCallDetails,
   sendPushEvent,
-  startAndroidPushListener,
 } from "@/data/push-notifications";
 import { SampleWorkspaceProvider } from "@/data/sample-workspace";
 import { fetchPhoneWalletBalance } from "@/data/wallet";
@@ -454,20 +454,24 @@ function AppNavigator() {
     };
   }, [authenticated, loading]);
   useEffect(() => {
-    if (Platform.OS !== "android" || loading || !authenticated) return;
-    let active = true;
-    const Pushy = require("pushy-react-native") as typeof import("pushy-react-native");
-    void Pushy.default.isRegistered()
-      .then((registered) => {
-        if (active && registered) startAndroidPushListener();
-      })
+    // Register every signed-in Android device for background call alerts, so
+    // a host's phone rings even when Aasai Talk is closed. Runs on each app
+    // start to keep the device token current on the server.
+    if (
+      Platform.OS !== "android" ||
+      loading ||
+      identityLoading ||
+      identityLoadError ||
+      !authenticated ||
+      !demoPhone
+    )
+      return;
+    void getIdentityToken()
+      .then(ensureAndroidCallAlerts)
       .catch((error: unknown) => {
-        console.warn("Unable to check Android call-alert registration:", error);
+        console.warn("Unable to register Android call alerts:", error);
       });
-    return () => {
-      active = false;
-    };
-  }, [authenticated, loading]);
+  }, [authenticated, demoPhone, getIdentityToken, identityLoadError, identityLoading, loading]);
   useEffect(() => {
     if (loading || !authenticated || !demoPhone) return;
     const acknowledgeVisibleCall = () => {

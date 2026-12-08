@@ -1,3 +1,4 @@
+import { androidCallScreenReady } from "@/data/android-incoming-calls";
 import { prepareCallAudio } from "@/data/call-sounds";
 import { useAuth } from "@/data/auth";
 import {
@@ -1989,7 +1990,7 @@ export function Settings({
           <Card style={{ gap: 10 }}>
             <T bold size={15}>Android background call alerts</T>
             <T size={12} color={c.muted}>
-              Enable Pushy call alerts and Android Phone account access to hear incoming calls while Aasai Talk is swiped away. An ongoing notification helps Android keep the push connection active. Force-stop, lost connectivity, disabled notifications, or some battery restrictions can still prevent alerts.
+              Your phone rings for calls even when Aasai Talk is closed. Tap Enable once to also get the full-screen call screen, and allow Aasai Talk to run in the background so Android does not stop alerts. A force-stopped app, no internet or turned-off notifications can still block alerts.
             </T>
             <Button
               title={pushBusy ? "Enabling…" : "Enable Android call alerts"}
@@ -2005,13 +2006,33 @@ export function Settings({
                     wallet: d.prefs["Payment updates"] !== false,
                     announcements: d.prefs.Announcements !== false,
                   }))
-                  .then((token) => setPushMessage(token
-                    ? "Android call alerts are enabled on this device."
-                    : "Allow notifications in Android settings, then try again."))
+                  .then(async (token) => {
+                    if (!token) {
+                      setPushMessage("Allow notifications in Android settings, then try again.");
+                      return;
+                    }
+                    setPushMessage(await androidCallScreenReady()
+                      ? "Android call alerts are enabled on this device."
+                      : "Android call alerts are enabled on this device. Calls ring as a notification. For the full-screen call screen, allow the phone permissions and enable Aasai Talk in Phone accounts (Calling accounts), then tap Enable again.");
+                  })
                   .catch((error: unknown) => setPushMessage(
                     error instanceof Error ? error.message : "Unable to enable Android call alerts.",
                   ))
                   .finally(() => setPushBusy(false));
+              }}
+            />
+            <Button
+              title="Allow background running"
+              icon="battery"
+              variant="secondary"
+              onPress={() => {
+                setPushMessage("");
+                void Linking.sendIntent("android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS")
+                  .then(() => setPushMessage("Find Aasai Talk in the list and choose Don't optimize (or Unrestricted). On Xiaomi, Vivo, Oppo and Realme phones also turn on Autostart for Aasai Talk."))
+                  .catch(() => Linking.openSettings().then(
+                    () => setPushMessage("Open Battery and choose Unrestricted (or No restrictions) for Aasai Talk."),
+                  ))
+                  .catch(() => setPushMessage("Open Android Settings > Apps > Aasai Talk > Battery and choose Unrestricted."));
               }}
             />
             <Button
@@ -2031,7 +2052,7 @@ export function Settings({
               }}
             />
             {pushMessage ? (
-              <Notice tone={/enabled|test alert.*sent/i.test(pushMessage) ? "success" : /allow|phone accounts|permission/i.test(pushMessage) ? "warning" : "error"}>
+              <Notice tone={/phone accounts|^allow|choose|unrestricted/i.test(pushMessage) ? "warning" : /enabled|test alert.*sent/i.test(pushMessage) ? "success" : "error"}>
                 {pushMessage}
               </Notice>
             ) : null}

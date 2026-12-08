@@ -6,12 +6,27 @@
 - A native Android rebuild is required, not just a JavaScript reload. `native/CallSoundsPackage.kt` and `plugins/with-call-sounds.js` preserve the module through Expo prebuild.
 - Microphone permission and MODIFY_AUDIO_SETTINGS are included in the native manifest and app configuration.
 
-## Android Host calls
+## Android calls while the app is closed
 
-Android remote notifications and background-call alerts are disabled. Hosts
-must keep Aasai Talk open and call availability enabled to receive calls. Test
-the foreground call behavior below; background or force-stopped delivery is not
-supported.
+- Every signed-in Android device registers for call alerts automatically on
+  app start (Pushy, `ensureAndroidCallAlerts` in `src/data/push-notifications.ts`).
+  Hosts do not need to open Settings. Logging out removes the device.
+- A host is callable while their availability switch is on, even with the app
+  closed. The caller's app asks the `push-notifications` function to send the
+  alert; if the host has no registered device and is not in the app, the call
+  is marked missed.
+- On the phone, the Pushy listener runs even when the app is swiped away:
+  - Full-screen call screen (Android Telecom via CallKeep) with the system
+    ringtone, when the Phone account is enabled and its permissions are
+    granted (Settings > Notifications > Enable Android call alerts).
+  - Otherwise: the phone's ringtone (respects silent mode and ring volume) plus
+    an "Incoming call" notification. Tapping it opens the incoming-call screen.
+  - Ringing stops when the caller cancels ("call ended" push) or when the call
+    expires (60 seconds), even if the caller's app is gone.
+- Android battery restrictions can still stop alerts. Hosts should allow
+  background running (button in the same Settings card) and, on Xiaomi, Vivo,
+  Oppo and Realme, turn on Autostart. A force-stopped app gets no alerts.
+- Changes here need a new native build (EAS), not just a JavaScript update.
 
 ## Test on both devices
 

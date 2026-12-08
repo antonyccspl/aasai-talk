@@ -2,10 +2,13 @@ import Constants from "expo-constants";
 import * as SecureStore from "expo-secure-store";
 import { AppState, Platform } from "react-native";
 import {
+  androidCallWasAnswered,
   endAndroidCallUi,
+  registerAndroidCallAccountQuietly,
   setupAndroidCallAccount,
   showAndroidIncomingCallUi,
 } from "./android-incoming-calls";
+import { startCallSound, stopCallSound } from "./call-sounds";
 import { supabasePublishableKey, supabaseUrl } from "./supabase-config";
 
 export type PushPreferences = {
@@ -19,6 +22,51 @@ const tokenStorageKey = "aasai-expo-push-token";
 const pushyTokenStorageKey = "aasai-pushy-device-token";
 const callUuidPattern = /^[0-9a-f-]{36}$/i;
 let androidPushListenerRegistered = false;
+const ringingCallTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+/** Same key as the in-app incoming screen, so the two never ring together. */
+const incomingRingKey = (callId: string) => `incoming-call-${callId}`;
+
+const incomingCallChannelId = "incoming-calls";
+const incomingCallNotificationId = (callId: string) => `incoming-call-${callId}`;
+
+/**
+ * Shows the incoming-call notification used when the full-screen call screen
+ * is not available. The ringtone plays separately (it respects silent mode),
+ * so the channel itself is silent. Tapping opens the app, which shows the
+ * incoming-call screen for the ringing call.
+ */
+async function showIncomingCallNotification(callId: string, title: string, body: string) {
+  const Notifications = notificationsModule();
+  await Notifications.setNotificationChannelAsync(incomingCallChannelId, {
+    name: "Incoming calls",
+    importance: Notifications.AndroidImportance.MAX,
+    sound: null,
+    vibrationPattern: [0, 800, 600, 800, 600, 800],
+    lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+  });
+  await Notifications.scheduleNotificationAsync({
+    identifier: incomingCallNotificationId(callId),
+    content: {
+      title,
+      body,
+      priority: Notifications.AndroidNotificationPriority.MAX,
+      data: { type: "incoming_call", eventId: callId },
+    },
+    trigger: { channelId: incomingCallChannelId },
+  });
+}
+
+function stopBackgroundRinging(callId: string) {
+  const timer = ringingCallTimers.get(callId);
+  if (timer) clearTimeout(timer);
+  ringingCallTimers.delete(callId);
+  endAndroidCallUi(callId);
+  void stopCallSound(incomingRingKey(callId)).catch(() => undefined);
+  void notificationsModule()
+    .dismissNotificationAsync(incomingCallNotificationId(callId))
+    .catch(() => undefined);
+}
 
 function iosNeedsHomeScreenInstall() {
   const isIOS =
@@ -64,7 +112,7 @@ export function registerAndroidPushListener() {
     if (!payload) return;
     if (payload.type === "call_ended") {
       if (typeof payload.eventId === "string" && callUuidPattern.test(payload.eventId))
-        endAndroidCallUi(payload.eventId);
+        stopBackgroundRinging(payload.eventId);
       return;
     }
     if (payload.type === "incoming_call") {
@@ -80,26 +128,45 @@ export function registerAndroidPushListener() {
         (payload.callType !== "audio" && payload.callType !== "video")
       )
         return;
+      // The app is open: the in-app incoming screen rings instead.
+      if (AppState.currentState === "active") return;
+      const callerName = typeof payload.callerName === "string" && payload.callerName.trim()
+        ? payload.callerName.slice(0, 80)
+        : "Aasai Talk member";
       let shown = false;
       try {
-        shown = showAndroidIncomingCallUi(
-          callId,
-          typeof payload.callerName === "string"
-            ? payload.callerName.slice(0, 80)
-            : "Aasai Talk member",
-          payload.callType,
-        );
+        shown = await showAndroidIncomingCallUi(callId, callerName, payload.callType);
       } catch (error) {
         console.error("Unable to display the Android incoming-call screen:", error);
       }
       if (!shown) {
-        if (AppState.currentState !== "active")
-          Pushy.notify(
-            "Incoming call",
-            "A caller is trying to reach you.",
-            payload,
-          );
+        // No full-screen call screen (Phone account off or not allowed):
+        // ring with the phone's ringtone and show a call notification.
+        void startCallSound(incomingRingKey(callId), true, true).catch((error: unknown) =>
+          console.warn("Unable to play the incoming-call ringtone:", error),
+        );
+        const title = payload.callType === "video" ? "Incoming video call" : "Incoming call";
+        const body = `${callerName} is calling you. Tap to answer.`;
+        await showIncomingCallNotification(callId, title, body).catch((error: unknown) => {
+          console.warn("Unable to show the call notification; using Pushy instead:", error);
+          Pushy.notify(title, body, payload);
+        });
       }
+      // If the caller's app never sends "call ended", stop ringing when the
+      // call expires so the phone does not ring forever.
+      const existing = ringingCallTimers.get(callId);
+      if (existing) clearTimeout(existing);
+      ringingCallTimers.set(
+        callId,
+        setTimeout(() => {
+          // An answered call is live: leave it to the call screen.
+          if (androidCallWasAnswered(callId)) {
+            ringingCallTimers.delete(callId);
+            return;
+          }
+          stopBackgroundRinging(callId);
+        }, Math.max(1000, expiresAt - Date.now())),
+      );
       return;
     }
     Pushy.notify(
@@ -164,22 +231,10 @@ export async function registerPushDevice(idToken: string, preferences: PushPrefe
       permission = await notificationsModule().requestPermissionsAsync();
     if (!permission.granted) return null;
 
+    // The full-screen call screen is optional: without it calls still ring
+    // through the notification fallback, so never block registration on it.
     await setupAndroidCallAccount();
-    const Pushy = pushyModule().default;
-    Pushy.toggleFCM(false);
-    Pushy.toggleForegroundService(true);
-    Pushy.listen();
-    const pushToken = await Pushy.register();
-    if (!pushToken)
-      throw new Error("Pushy did not return a device token.");
-    await SecureStore.setItemAsync(pushyTokenStorageKey, pushToken);
-    await requestPushAction(idToken, "register", {
-      push_token: pushToken,
-      provider: "pushy",
-      platform: "android",
-      preferences,
-    });
-    return pushToken;
+    return registerAndroidPushToken(idToken, preferences);
   }
   const Notifications = notificationsModule();
   let permission = await Notifications.getPermissionsAsync();
@@ -199,6 +254,46 @@ export async function registerPushDevice(idToken: string, preferences: PushPrefe
   });
   await SecureStore.setItemAsync(tokenStorageKey, expoPushToken);
   return expoPushToken;
+}
+
+async function registerAndroidPushToken(idToken: string, preferences: PushPreferences) {
+  const Pushy = pushyModule().default;
+  Pushy.toggleFCM(false);
+  Pushy.toggleForegroundService(true);
+  Pushy.listen();
+  const pushToken = await Pushy.register();
+  if (!pushToken)
+    throw new Error("Pushy did not return a device token.");
+  await SecureStore.setItemAsync(pushyTokenStorageKey, pushToken);
+  await requestPushAction(idToken, "register", {
+    push_token: pushToken,
+    provider: "pushy",
+    platform: "android",
+    preferences,
+  });
+  return pushToken;
+}
+
+/**
+ * Registers this Android device for background call alerts after sign-in,
+ * without the user having to find the setting. Asks for notification
+ * permission only while Android still allows asking; shows no other prompt.
+ * Existing notification preferences on the server are kept.
+ */
+export async function ensureAndroidCallAlerts(idToken: string) {
+  if (Platform.OS !== "android") return null;
+  const Notifications = notificationsModule();
+  let permission = await Notifications.getPermissionsAsync();
+  if (!permission.granted && permission.canAskAgain)
+    permission = await Notifications.requestPermissionsAsync();
+  if (!permission.granted) return null;
+  registerAndroidCallAccountQuietly();
+  return registerAndroidPushToken(idToken, {
+    calls: true,
+    messages: true,
+    wallet: true,
+    announcements: true,
+  });
 }
 
 export function requestBrowserCallPushPermission() {
