@@ -1297,10 +1297,17 @@ export function Chat({ id }: { id: string }) {
     : "";
   const callCapabilities = usePhoneHostCallCapabilities(hostPhone);
   const isApprovedHost = d.hostStatus === "approved";
-  const [hostCaller, setHostCaller] = useState<{ name: string; photo?: string }>({ name: "" });
+  const [hostCaller, setHostCaller] = useState<{
+    name: string;
+    photo?: string;
+    status?: "Available" | "Busy" | "Offline";
+  }>({ name: "" });
   const chatPerson = isApprovedHost
-    ? { ...p, name: hostCaller.name || "Caller", photo: hostCaller.photo }
+    ? { ...p, name: hostCaller.name || "Member", photo: hostCaller.photo }
     : p;
+  const sendingRef = useRef(false);
+  const [sending, setSending] = useState(false);
+  const [loadError, setLoadError] = useState("");
   const [liveMessages, setLiveMessages] = useState<PhoneMessage[]>([]);
   const [messagesLoading, setMessagesLoading] = useState(true);
   const [chatError, setChatError] = useState("");
@@ -1313,17 +1320,31 @@ export function Chat({ id }: { id: string }) {
       return;
     }
     let active = true;
-    void fetchPhoneConversations(auth.demoPhone)
-      .then((rows) => {
-        if (!active) return;
-        const row = rows.find((item) => item.other_phone === otherPhone);
-        setHostCaller({
-          name: row?.other_display_name?.trim() || (row?.other_username ? `@${row.other_username}` : ""),
-          photo: row?.other_avatar_url || undefined,
-        });
-      })
-      .catch((error) => console.warn("Unable to load caller username:", error));
-    return () => { active = false; };
+    const digits = otherPhone.replace(/\D/g, "");
+    const loadMember = async () => {
+      const [members, rows] = await Promise.all([
+        fetchHostMaleMembers().catch(() => [] as Awaited<ReturnType<typeof fetchHostMaleMembers>>),
+        fetchPhoneConversations(auth.demoPhone!).catch(() => [] as Awaited<ReturnType<typeof fetchPhoneConversations>>),
+      ]);
+      if (!active) return;
+      const member = members.find((item) => item.phone.replace(/\D/g, "") === digits);
+      const row = rows.find((item) => item.other_phone === otherPhone);
+      setHostCaller({
+        name:
+          member?.displayName?.trim() ||
+          row?.other_display_name?.trim() ||
+          (row?.other_username ? `@${row.other_username}` : ""),
+        photo: member?.photoUrl || row?.other_avatar_url || undefined,
+        status: member?.availability,
+      });
+    };
+    void loadMember();
+    // Keep the member's online status current while the chat is open.
+    const timer = setInterval(() => void loadMember(), 15000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
   }, [auth.demoPhone, isApprovedHost, otherPhone]);
   useEffect(() => {
     if (!auth.demoPhone || !otherPhone) {
@@ -1332,18 +1353,31 @@ export function Chat({ id }: { id: string }) {
     }
     let active = true;
     setOpenChatPhone(otherPhone);
+    let firstLoad = true;
     const loadMessages = () => fetchPhoneMessages(auth.demoPhone!, otherPhone)
-      .then((messages) => {
-        if (active) setLiveMessages(messages);
-        return markPhoneConversationRead(auth.demoPhone!, otherPhone);
-      })
-      .then(() => {
+      .then(async (messages) => {
+        if (!active) return;
+        setLiveMessages(messages);
+        setLoadError("");
+        const hasUnread = messages.some(
+          (message) => message.recipient_phone === auth.demoPhone && !message.read_at,
+        );
+        if (!firstLoad && !hasUnread) return;
+        firstLoad = false;
+        await markPhoneConversationRead(auth.demoPhone!, otherPhone);
         if (active) {
           void refreshUnreadMessageCount();
           void refreshUnreadNotificationCount();
         }
       })
-      .catch((error) => { if (active) setChatError(error instanceof Error ? error.message : "Unable to load messages."); })
+      .catch((error) => {
+        if (active)
+          setLoadError(
+            error instanceof Error && error.message
+              ? "We couldn’t refresh this conversation. Retrying…"
+              : "Unable to load messages.",
+          );
+      })
       .finally(() => { if (active) setMessagesLoading(false); });
     void loadMessages();
     const refreshTimer = setInterval(() => { void loadMessages(); }, 5000);
@@ -1360,8 +1394,14 @@ export function Chat({ id }: { id: string }) {
     });
     return () => { active = false; setOpenChatPhone(null); clearInterval(refreshTimer); unsubscribe(); };
   }, [auth.demoPhone, otherPhone, refreshUnreadMessageCount, refreshUnreadNotificationCount, setOpenChatPhone]);
+  const paysPerMessage = d.profile.gender === "Male" && !isApprovedHost;
+  const outOfCoins = paysPerMessage && d.balance < MESSAGE_COINS;
   const send = () => {
-    if (!text.trim() || blocked) return;
+    if (!text.trim() || blocked || sendingRef.current) return;
+    if (outOfCoins) {
+      setChatError("You need at least 1 coin to send a message. Recharge your wallet to continue.");
+      return;
+    }
     if (text.trim().length > 500) {
       setChatError("Messages can be up to 500 characters.");
       return;
@@ -1372,6 +1412,8 @@ export function Chat({ id }: { id: string }) {
     }
     const body = text.trim();
     setChatError("");
+    sendingRef.current = true;
+    setSending(true);
     d.setDrafts((v) => ({ ...v, [id]: "" }));
     void sendPhoneMessage(auth.demoPhone, otherPhone, body)
       .then(({ message, remainingCoins, coinsCharged }) => {
@@ -1387,16 +1429,21 @@ export function Chat({ id }: { id: string }) {
         }
       })
       .catch((error) => {
-        d.setDrafts((v) => ({ ...v, [id]: body }));
+        // Put the failed message back, unless something new was typed meanwhile.
+        d.setDrafts((v) => (v[id] ? v : { ...v, [id]: body }));
         const detail = error instanceof Error ? error.message : "";
         setChatError(
           /insufficient coins/i.test(detail)
-            ? "You do not have enough coins to send this message. Kindly recharge your wallet and try again."
+            ? "You need at least 1 coin to send a message. Recharge your wallet to continue."
             : detail || "Message could not be sent.",
         );
+      })
+      .finally(() => {
+        sendingRef.current = false;
+        setSending(false);
       });
   };
-  const paysPerMessage = d.profile.gender === "Male" && !isApprovedHost;
+  const hostViewStatus = hostCaller.status;
   return (
     <Shell
       title="Conversation"
@@ -1418,10 +1465,21 @@ export function Chat({ id }: { id: string }) {
             {blocked ? (
               <T size={12} color={c.danger}>Blocked</T>
             ) : (
-              <Row style={{ gap: 6 }}>
-                <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: presenceColor(p.status) }} />
-                <T size={12} color={c.secondary}>{presenceText(p.status)}</T>
-              </Row>
+              isApprovedHost ? (
+                hostViewStatus ? (
+                  <Row style={{ gap: 6 }}>
+                    <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: presenceColor(hostViewStatus) }} />
+                    <T size={12} color={c.secondary}>
+                      {hostViewStatus === "Available" ? "Online" : hostViewStatus === "Busy" ? "On a call" : "Offline"}
+                    </T>
+                  </Row>
+                ) : null
+              ) : (
+                <Row style={{ gap: 6 }}>
+                  <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: presenceColor(p.status) }} />
+                  <T size={12} color={c.secondary}>{presenceText(p.status)}</T>
+                </Row>
+              )
             )}
           </View>
           {!isApprovedHost && !blocked && callCapabilities?.audio === true && <IconButton
@@ -1487,7 +1545,8 @@ export function Chat({ id }: { id: string }) {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Send message"
-                disabled={!text.trim()}
+                disabled={!text.trim() || sending}
+                accessibilityState={{ disabled: !text.trim() || sending, busy: sending }}
                 onPress={() => {
                   haptic();
                   send();
@@ -1498,13 +1557,17 @@ export function Chat({ id }: { id: string }) {
                   borderRadius: 23,
                   alignItems: "center",
                   justifyContent: "center",
-                  backgroundColor: text.trim() ? c.mint : c.highest,
+                  backgroundColor: text.trim() && !sending ? c.mint : c.highest,
                 }}
               >
                 <Icon name="send" size={19} color={c.ink} />
               </Pressable>
             </Row>
-            {paysPerMessage ? (
+            {outOfCoins ? (
+              <Pressable accessibilityRole="button" onPress={() => go("/wallet")} style={{ alignSelf: "center" }}>
+                <T variant="caption" bold color={c.mint}>Out of coins · Tap to recharge</T>
+              </Pressable>
+            ) : paysPerMessage ? (
               <T variant="caption" color={c.muted} style={{ textAlign: "center" }}>
                 {`Each message costs ${MESSAGE_COINS} coin · Balance ${d.balance.toLocaleString("en-IN")} coins`}
               </T>
@@ -1513,7 +1576,15 @@ export function Chat({ id }: { id: string }) {
         )
       }
     >
-      {chatError ? <Notice error>{chatError}</Notice> : null}
+      {loadError ? <Notice tone="warning">{loadError}</Notice> : null}
+      {chatError ? (
+        <Notice error>
+          {chatError}
+        </Notice>
+      ) : null}
+      {chatError && /recharge/i.test(chatError) ? (
+        <Button title="Recharge wallet" icon="credit-card" size="sm" onPress={() => go("/wallet")} />
+      ) : null}
       {messagesLoading ? <LoadingCards count={3} /> : liveMessages.map((m, index) => {
         const mine = m.sender_phone === auth.demoPhone;
         const previous = liveMessages[index - 1];
@@ -1556,7 +1627,7 @@ export function Chat({ id }: { id: string }) {
           </Fragment>
         );
       })}
-      {!messagesLoading && !liveMessages.length && !chatError ? (
+      {!messagesLoading && !liveMessages.length && !chatError && !loadError ? (
         <Empty icon="message-circle" title="Say hello" message={paysPerMessage ? `Start the conversation. Each message costs ${MESSAGE_COINS} coin.` : "Start the conversation."} />
       ) : null}
       {d.later && (
