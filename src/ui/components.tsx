@@ -5,7 +5,7 @@ import {
   fetchHostCallAvailability,
   setHostCallAvailability,
 } from "@/data/host-presence";
-import { callCoinsPerMinute } from "@/data/pricing";
+import { callCoinsPerMinute, callDiamondsPerMinute, callHeartsLabel } from "@/data/pricing";
 import { usePhoneHostCallCapabilities } from "@/hooks/use-phone-host-call-capabilities";
 import { Feather, FontAwesome6 } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
@@ -968,12 +968,12 @@ function CallPriceButton({
   enabled: boolean;
   onPhoto: boolean;
 }) {
-  const rate = callCoinsPerMinute(type);
+  const hearts = callDiamondsPerMinute(type);
   const primary = type === "audio";
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${type === "audio" ? "Audio" : "Video"} call with ${person.name}, ${rate} coins per minute`}
+      accessibilityLabel={`${type === "audio" ? "Audio" : "Video"} call with ${person.name}, ${hearts} hearts (${callCoinsPerMinute(type)} coins) per minute`}
       accessibilityState={{ disabled: !enabled }}
       disabled={!enabled}
       onPress={() => {
@@ -1004,8 +1004,9 @@ function CallPriceButton({
     >
       {primary && <BrandGradient />}
       <Icon name={primary ? "phone" : "video"} size={15} color={primary ? c.ink : c.mint} />
+      <DiamondMark size={12} color={primary ? c.ink : c.mint} />
       <T size={12.5} bold color={primary ? c.ink : c.mint}>
-        {`${rate} coins/min`}
+        {callHeartsLabel(type)}
       </T>
     </Pressable>
   );

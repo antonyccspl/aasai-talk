@@ -27,7 +27,7 @@ import { fetchPhoneWalletActivity, PhoneWalletActivity } from "../data/wallet";
 import { createCashfreeOrder, getCashfreePaymentStatus } from "../data/cashfree";
 import { startCashfreeCheckout } from "../data/cashfree-checkout";
 import { colors as c, fonts, space } from "./theme";
-import { callCoinsPerMinute, MESSAGE_COINS } from "@/data/pricing";
+import { callCoinsPerMinute, callDiamondsPerMinute, callHeartsLabel, MESSAGE_COINS } from "@/data/pricing";
 import { BrandGradient } from "./brand-gradient";
 
 type WalletTransaction = {
@@ -566,8 +566,8 @@ export function Wallet({
         </Row>
         <Row style={{ gap: 8, flexWrap: "wrap" }}>
           {[
-            ["phone", `Audio ${callCoinsPerMinute("audio")}/min`],
-            ["video", `Video ${callCoinsPerMinute("video")}/min`],
+            ["phone", `Audio ${callHeartsLabel("audio")}`],
+            ["video", `Video ${callHeartsLabel("video")}`],
             ["message-circle", `Message ${MESSAGE_COINS}`],
           ].map(([icon, label]) => (
             <Row key={label} style={{ gap: 6, backgroundColor: "rgba(255,255,255,0.14)", borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 }}>
@@ -579,7 +579,7 @@ export function Wallet({
       </View>
       {d.balance < callCoinsPerMinute("audio") && (
         <Notice tone="warning" title="Low balance">
-          {`Add coins before starting a call. An audio call needs at least ${callCoinsPerMinute("audio")} coins.`}
+          {`Add coins before starting a call. An audio call needs at least ${callDiamondsPerMinute("audio")} hearts (${callCoinsPerMinute("audio")} coins).`}
         </Notice>
       )}
       <Chips items={["Offers", "Activity"]} selected={homeTab} onChange={(value) => setHomeTab(value as "Activity" | "Offers")} />

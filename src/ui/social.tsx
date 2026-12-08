@@ -1,6 +1,6 @@
 import { useAuth } from "@/data/auth";
 import { fetchPhoneConversations, fetchPhoneMessages, markPhoneConversationRead, sendPhoneMessage, subscribeToAllPhoneMessages, subscribeToPhoneMessages, type PhoneMessage } from "@/data/chat";
-import { callCoinsPerMinute, MESSAGE_COINS } from "@/data/pricing";
+import { callCoinsPerMinute, callDiamondsPerMinute, callHeartsLabel, MESSAGE_COINS } from "@/data/pricing";
 import { fetchPhoneHostDashboard, type HostDashboard } from "@/data/host-dashboard";
 import {
   fetchHostMaleMembers,
@@ -1072,13 +1072,13 @@ export function UserProfile({ id }: { id: string }) {
           {!isApprovedHost && p.status === "Available" && callCapabilities &&
             (callCapabilities.audio || callCapabilities.video) && <Row>
             {callCapabilities.audio && <Button
-              title={`Audio · ${callCoinsPerMinute("audio")}/min`}
+              title={`Audio · ${callHeartsLabel("audio")}`}
               icon="phone"
               style={{ flex: 1 }}
               onPress={() => go(`/calls/outgoing/${id}?type=audio`)}
             />}
             {callCapabilities.video && <Button
-              title={`Video · ${callCoinsPerMinute("video")}/min`}
+              title={`Video · ${callHeartsLabel("video")}`}
               icon="video"
               variant="secondary"
               style={{ flex: 1 }}
@@ -1102,7 +1102,7 @@ export function UserProfile({ id }: { id: string }) {
           />
           {d.paid && !isApprovedHost && (
             <T variant="caption" color={c.muted} style={{ textAlign: "center" }}>
-              {`Calls are billed per started minute: audio ${callCoinsPerMinute("audio")} coins, video ${callCoinsPerMinute("video")} coins.`}
+              {`Calls are billed per started minute: audio ${callDiamondsPerMinute("audio")} hearts (${callCoinsPerMinute("audio")} coins), video ${callDiamondsPerMinute("video")} hearts (${callCoinsPerMinute("video")} coins).`}
             </T>
           )}
         </>

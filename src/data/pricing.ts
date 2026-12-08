@@ -29,5 +29,10 @@ export function formatCoins(amount: number) {
   }).format(Math.abs(amount));
 }
 
+/** Male-facing call price, shown in hearts (1 heart = 10 coins), e.g. "2 hearts/min". */
+export function callHeartsLabel(callType: "audio" | "video") {
+  return `${callDiamondsPerMinute(callType)} hearts/min`;
+}
+
 /** Coins charged per message sent by a male member (server: send_phone_message). */
 export const MESSAGE_COINS = 1;
