@@ -132,7 +132,7 @@ export function OtpBoxes({ code, onPress, error }: { code: string; onPress: () =
 }
 
 /** Brand panel: logo, headline and (on desktop) feature list. */
-function BrandPanel({ split, compact }: { split: boolean; compact: boolean }) {
+function BrandPanel({ split, compact, rounded = false }: { split: boolean; compact: boolean; rounded?: boolean }) {
   const inset = useSafeAreaInsets();
   return (
     <View
@@ -141,7 +141,9 @@ function BrandPanel({ split, compact }: { split: boolean; compact: boolean }) {
         brandGradient(),
         split
           ? styles.brandSplit
-          : { paddingTop: inset.top + (compact ? 16 : 28), paddingBottom: compact ? 52 : 68 },
+          : rounded
+            ? { paddingTop: 32, paddingBottom: 72, borderRadius: 28 }
+            : { paddingTop: inset.top + (compact ? 16 : 28), paddingBottom: compact ? 52 : 68 },
       ]}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
@@ -217,6 +219,7 @@ export function AuthLayout({
   const { width } = useLayout();
   const split = width >= 900;
   const compact = width < 380;
+  const tablet = !split && width >= 600;
   const form = (
     <View style={[styles.formCard, split ? styles.formCardSplit : elevation.md]}>
       <View style={{ gap: 4 }}>
@@ -243,8 +246,8 @@ export function AuthLayout({
             </View>
           </View>
         ) : (
-          <View style={{ width: "100%", maxWidth: 520, alignSelf: "center", flexGrow: 1 }}>
-            <BrandPanel split={false} compact={compact} />
+          <View style={[{ width: "100%", maxWidth: 520, alignSelf: "center", flexGrow: 1 }, tablet && { justifyContent: "center", paddingVertical: 40 + inset.top }]}>
+            <BrandPanel split={false} compact={compact} rounded={tablet} />
             <View style={{ marginTop: -36, paddingHorizontal: compact ? space.md : space.lg, gap: space.lg, flexGrow: 1 }}>
               {form}
               {footer ? <T variant="caption" color={c.muted} style={{ textAlign: "center" }}>{footer}</T> : null}
