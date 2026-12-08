@@ -1,5 +1,6 @@
 import { useAuth } from "@/data/auth";
 import { fetchPhoneConversations, fetchPhoneMessages, markPhoneConversationRead, sendPhoneMessage, subscribeToAllPhoneMessages, subscribeToPhoneMessages, type PhoneMessage } from "@/data/chat";
+import { callCoinsPerMinute, MESSAGE_COINS } from "@/data/pricing";
 import { fetchPhoneHostDashboard, type HostDashboard } from "@/data/host-dashboard";
 import {
   fetchHostMaleMembers,
@@ -11,7 +12,7 @@ import { sendPushEvent } from "@/data/push-notifications";
 import { usePhoneHostCallCapabilities } from "@/hooks/use-phone-host-call-capabilities";
 import { router, useFocusEffect } from "expo-router";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
-import { Animated, Image, Platform, Pressable, StyleSheet, TextInput, useWindowDimensions, View } from "react-native";
+import { Animated, Image, Platform, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from "react-native";
 import { useRefreshPeople } from '../data/sample-workspace';
 import {
   Avatar,
@@ -22,6 +23,7 @@ import {
   Chips,
   Empty,
   Field,
+  Grid,
   go,
   Icon,
   IconButton,
@@ -34,10 +36,17 @@ import {
   Shell,
   T,
   UserCard,
+  SettingsGroup,
+  Setting,
+  type IconName,
+  useLayout,
+  haptic,
+  presenceColor,
+  StatusPill,
 } from "./components";
 import { useLanguage } from "./language";
 import { coins, defaultFacets, formatTalkDuration, people, personFor, useDemo } from "./store";
-import { colors as c } from "./theme";
+import { colors as c , brandGradient, space } from "./theme";
 
 const formatCallTime = formatTalkDuration;
 const formatRupees = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -87,8 +96,8 @@ function HostMemberAction({
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => ({
-        width: 34,
-        height: 34,
+        flex: 1,
+        height: 38,
         borderRadius: 12,
         alignItems: "center",
         justifyContent: "center",
@@ -141,30 +150,22 @@ function HostMaleMemberCard({
       ? c.success
       : member.availability === "Busy"
         ? c.warning
-        : c.secondary;
+        : c.offline;
 
   return (
     <View
       style={{
-        width: "48.5%",
         borderRadius: 20,
         overflow: "hidden",
         backgroundColor: c.low,
         borderWidth: 1,
         borderColor: c.line,
-        shadowColor: c.deep,
-        shadowOpacity: 0.12,
-        shadowRadius: 12,
-        shadowOffset: { width: 0, height: 6 },
-        elevation: 4,
-        ...(Platform.OS === "web"
-          ? { boxShadow: "0 10px 24px rgba(25, 13, 47, 0.12)" }
-          : {}),
       }}
     >
       <View
         style={{
           height: imageHeight,
+          aspectRatio: imageHeight ? undefined : 1,
           backgroundColor: c.high,
         }}
       >
@@ -312,116 +313,79 @@ function HostDashboardHome() {
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to refresh your dashboard."); }
     finally { setRefreshing(false); }
   };
-  const metricCardStyle = {
-    flex: 1,
-    minHeight: 104,
-    backgroundColor: c.low,
-    borderWidth: 1,
-    borderColor: c.line,
-    borderRadius: 16,
-    padding: 16,
-    gap: 8,
-  };
-  const todayMetricCardStyle = { ...metricCardStyle, minHeight: 132 };
+  const money = (paise?: number) => (dashboard && paise !== undefined ? formatRupees(paise) : "—");
   return (
-    <Shell tab="Dashboard" refreshing={refreshing} onRefresh={refresh}>
-      <Card style={{
-        backgroundColor: c.low,
-        borderWidth: 1,
-        borderColor: c.line,
-        borderLeftWidth: 4,
-        borderLeftColor: c.mint,
-        borderRadius: 18,
-        paddingVertical: 20,
-        paddingLeft: 18,
-        paddingRight: 20,
-        gap: 10,
-      }}>
-        <T mono size={11} color={c.mint}>HOST DASHBOARD</T>
-        <T size={24} bold>{d.profile.name ? `${translate("Hi")}, ${d.profile.name}` : "Welcome back"}</T>
-        <T color={c.secondary}>
+    <Shell tab="Dashboard" wide refreshing={refreshing} onRefresh={refresh}>
+      <View style={{ gap: 4 }}>
+        <T variant="label" color={c.mint} style={{ letterSpacing: 0.8 }}>HOST DASHBOARD</T>
+        <T variant="title">{d.profile.name ? `${translate("Hi")}, ${d.profile.name}` : "Welcome back"}</T>
+        <T variant="callout" color={c.secondary}>
           {dashboard?.active_calls ? `${dashboard.active_calls} call${dashboard.active_calls === 1 ? "" : "s"} live now` : "Your call activity and earnings, live from your account."}
         </T>
-      </Card>
+      </View>
       {error ? <Notice error>{error}</Notice> : null}
-      <Row style={{ flexWrap: "wrap" }}>
-        <Button title="Call availability" icon="phone" variant="secondary" style={{ flex: 1, minWidth: 145 }} onPress={() => go("/profile/availability")} />
-        <Button title="Your earnings" icon="credit-card" variant="secondary" style={{ flex: 1, minWidth: 145 }} onPress={() => go("/host/withdraw")} />
-      </Row>
-      <Section title="Today" />
-      <Row>
-        <Card style={todayMetricCardStyle}>
-          <Icon name="phone-call" color={c.mint} />
-          <T mono size={10} color={c.secondary}>CONNECTED CALLS</T>
-          <T size={25} bold>{dashboard ? dashboard.today_calls : "—"}</T>
-          <T size={11} color={c.muted}>{dashboard ? formatCallTime(dashboard.today_seconds) : "Loading…"}</T>
-        </Card>
-        <Card style={todayMetricCardStyle}>
-          <Icon name="trending-up" color={c.mint} />
-          <T mono size={10} color={c.secondary}>EARNED TODAY</T>
-          <T size={25} bold>{dashboard ? formatRupees(dashboard.today_earnings_paise) : "—"}</T>
-          <T size={11} color={c.muted}>From completed call billing</T>
-        </Card>
-      </Row>
-      <Section title="All time" />
-      <Row>
-        <Card style={metricCardStyle}>
-          <T mono size={10} color={c.secondary}>TOTAL CALLS</T>
-          <T size={23} bold>{dashboard ? dashboard.total_calls : "—"}</T>
-        </Card>
-        <Card style={metricCardStyle}>
-          <T mono size={10} color={c.secondary}>TOTAL EARNINGS</T>
-          <T size={23} bold>{dashboard ? formatRupees(dashboard.total_earnings_paise) : "—"}</T>
-        </Card>
-      </Row>
-      <Section title="Your earning rate" />
-      <Card>
-        <Row style={{ justifyContent: "space-between" }}>
-          <T>Audio call</T>
-          <T bold color={c.mint}>₹5 per minute</T>
-        </Row>
-        <Row style={{ justifyContent: "space-between" }}>
-          <T>Video call</T>
-          <T bold color={c.mint}>₹10 per minute</T>
+      <Card style={{ backgroundColor: c.plum, borderColor: c.plum, gap: 6 }}>
+        <T variant="label" color={c.overlayText}>AVAILABLE TO WITHDRAW</T>
+        <T variant="display" color="#fff">{money(dashboard?.available_earnings_paise)}</T>
+        <T size={12.5} color={c.overlayText}>You earn ₹5 per audio minute and ₹10 per video minute.</T>
+        <Row style={{ marginTop: space.sm, flexWrap: "wrap" }}>
+          <Button title="Withdraw earnings" icon="credit-card" size="sm" style={{ flexGrow: 1, minWidth: 150 }} onPress={() => go("/host/withdraw")} />
+          <Button title="Call availability" icon="phone" size="sm" variant="secondary" style={{ flexGrow: 1, minWidth: 150 }} onPress={() => go("/profile/availability")} />
         </Row>
       </Card>
-      <Row>
-        <Card style={metricCardStyle}>
-          <T mono size={10} color={c.secondary}>TOTAL WITHDRAWN</T>
-          <T size={23} bold>{dashboard ? formatRupees(dashboard.total_withdrawn_paise) : "—"}</T>
-        </Card>
-        <Card style={metricCardStyle}>
-          <T mono size={10} color={c.secondary}>AVAILABLE EARNINGS</T>
-          <T size={23} bold>{dashboard ? formatRupees(dashboard.available_earnings_paise) : "—"}</T>
-        </Card>
-      </Row>
-      <Row>
-        <Card style={{ flex: 1 }}>
-          <T mono size={10} color={c.secondary}>MISSED / DECLINED</T>
-          <T size={20} bold>{dashboard ? dashboard.missed_calls : "—"}</T>
-        </Card>
-        <Button title="Host tools" variant="secondary" icon="settings" style={{ flex: 1 }} onPress={() => go("/host/status")} />
-      </Row>
+      <Section title="Today" />
+      <Grid minItemWidth={150} maxColumns={4} gap={12}>
+        <StatTile icon="phone-call" label="Connected calls" value={dashboard ? String(dashboard.today_calls) : "—"} detail={dashboard ? formatCallTime(dashboard.today_seconds) : "Loading…"} />
+        <StatTile icon="trending-up" label="Earned today" value={money(dashboard?.today_earnings_paise)} detail="From completed calls" accent />
+        <StatTile icon="phone-missed" label="Missed / declined" value={dashboard ? String(dashboard.missed_calls) : "—"} />
+        <StatTile icon="radio" label="Live now" value={dashboard ? String(dashboard.active_calls) : "—"} />
+      </Grid>
+      <Section title="All time" />
+      <Grid minItemWidth={150} maxColumns={4} gap={12}>
+        <StatTile icon="phone" label="Total calls" value={dashboard ? String(dashboard.total_calls) : "—"} />
+        <StatTile icon="award" label="Total earnings" value={money(dashboard?.total_earnings_paise)} />
+        <StatTile icon="download" label="Total withdrawn" value={money(dashboard?.total_withdrawn_paise)} />
+        <StatTile icon="dollar-sign" label="Available" value={money(dashboard?.available_earnings_paise)} accent />
+      </Grid>
+      <SettingsGroup title="Host tools">
+        <Setting title="Earnings & withdrawals" detail="Payout details and history" icon="credit-card" onPress={() => go("/host/withdraw")} />
+        <Setting title="Call availability" detail="Choose audio and video calls" icon="phone" onPress={() => go("/profile/availability")} />
+        <Setting title="Host status" detail="Application and verification" icon="settings" onPress={() => go("/host/status")} />
+      </SettingsGroup>
       <Section title="Recent activity" action="View calls" onPress={() => go("/calls")} />
-      {dashboard?.recent_calls.map((call) => {
-        const contactName = call.caller_username ? `@${call.caller_username}` : "Caller";
-        const label = call.status === "ended" ? `${call.call_type === "video" ? "Video" : "Audio"} call completed` : call.status === "missed" ? `Missed ${call.call_type} call` : "Call declined";
-        return (
-          <Pressable key={call.id} accessibilityRole="button" accessibilityLabel={`View ${label} with ${contactName}`} onPress={() => go(`/calls/detail/${call.id}`)} style={{ backgroundColor: c.low, padding: 16, borderRadius: 18, borderWidth: 1, borderColor: c.line }}>
-            <Row>
-              <Icon name={call.call_type === "video" ? "video" : "phone"} color={c.mint} />
-              <View style={{ flex: 1, gap: 2 }}>
-                <T bold>{label}</T>
-                <T size={12} color={c.secondary}>{contactName} · {new Date(call.created_at).toLocaleDateString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</T>
-              </View>
-              {call.status === "ended" && <T mono size={11} color={c.muted}>{formatCallTime(call.duration_seconds)}</T>}
-            </Row>
-          </Pressable>
-        );
-      })}
+      {dashboard?.recent_calls.length ? (
+        <SettingsGroup>
+          {dashboard.recent_calls.map((call) => {
+            const contactName = call.caller_username ? `@${call.caller_username}` : "Caller";
+            const label = call.status === "ended" ? `${call.call_type === "video" ? "Video" : "Audio"} call completed` : call.status === "missed" ? `Missed ${call.call_type} call` : "Call declined";
+            return (
+              <Setting
+                key={call.id}
+                icon={call.status === "ended" ? (call.call_type === "video" ? "video" : "phone") : "phone-missed"}
+                danger={call.status !== "ended"}
+                title={label}
+                detail={`${contactName} · ${new Date(call.created_at).toLocaleDateString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}${call.status === "ended" ? ` · ${formatCallTime(call.duration_seconds)}` : ""}`}
+                onPress={() => go(`/calls/detail/${call.id}`)}
+              />
+            );
+          })}
+        </SettingsGroup>
+      ) : null}
       {dashboard && !dashboard.recent_calls.length && <Empty icon="phone" title="No calls yet" message="Your completed and missed call activity will appear here." />}
-      <Button title="Earnings & withdrawals" variant="secondary" icon="credit-card" onPress={() => go("/host/withdraw")} />
     </Shell>
+  );
+}
+
+function StatTile({ icon, label, value, detail, accent }: { icon: IconName; label: string; value: string; detail?: string; accent?: boolean }) {
+  return (
+    <Card style={{ gap: 6, padding: 14, minHeight: 112 }}>
+      <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: accent ? c.successSurface : c.high, alignItems: "center", justifyContent: "center" }}>
+        <Icon name={icon} size={16} color={accent ? c.success : c.mint} />
+      </View>
+      <T variant="label" color={c.secondary}>{label}</T>
+      <T variant="title" color={accent ? c.success : c.text}>{value}</T>
+      {detail ? <T variant="caption" color={c.muted}>{detail}</T> : null}
+    </Card>
   );
 }
 
@@ -457,18 +421,18 @@ function HostJourneyHome() {
   const pending = d.hostStatus === "pending";
   return (
     <Shell tab="Dashboard">
-      <Card style={{ backgroundColor: "#3b2740", borderWidth: 1, borderColor: "#69476d", gap: 14 }}>
+      <Card style={[{ borderWidth: 0, gap: 14, overflow: "hidden" }, brandGradient(true)] as never}>
         <Row style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
-          <View style={{ backgroundColor: "#f6d6b2", paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 }}>
-            <T mono size={10} bold color="#492c31">HOST DASHBOARD</T>
+          <View style={{ backgroundColor: c.champagne, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 }}>
+            <T mono size={10} bold color={c.deep}>HOST DASHBOARD</T>
           </View>
-          <View style={{ width: 42, height: 42, borderRadius: 21, alignItems: "center", justifyContent: "center", backgroundColor: "#56385d", borderWidth: 1, borderColor: "#795b80" }}>
-            <Icon name={pending ? "clock" : "star"} color="#ffd49a" size={21} />
+          <View style={{ width: 42, height: 42, borderRadius: 21, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.12)" }}>
+            <Icon name={pending ? "clock" : "star"} color={c.champagne} size={21} />
           </View>
         </Row>
         <View style={{ gap: 5 }}>
-          <T bold size={22} color="#ffffff">{pending ? "Your Host application is under review" : "Start your Host journey"}</T>
-          <T size={13} color="#f2dff2">
+          <T variant="title" color="#ffffff">{pending ? "Your Host application is under review" : "Start your Host journey"}</T>
+          <T size={13} color={c.overlayText}>
             {pending
               ? "We are checking your details. We’ll notify you as soon as your Host account is ready."
               : "Complete your verification to receive calls and earn through audio and video conversations."}
@@ -476,7 +440,7 @@ function HostJourneyHome() {
         </View>
         <Row style={{ flexWrap: "wrap", gap: 7 }}>
           {(pending ? ["Application submitted", "Review in progress"] : ["Profile verification", "Secure payouts", "Flexible hours"]).map((item) => (
-            <View key={item} style={{ paddingHorizontal: 9, paddingVertical: 5, borderRadius: 999, backgroundColor: "#56385d" }}><T mono size={10} color="#ffffff">{item}</T></View>
+            <View key={item} style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: "rgba(255,255,255,0.12)" }}><T mono size={11} color="#ffffff">{item}</T></View>
           ))}
         </Row>
         <Button title={pending ? "View application status" : "Complete Host application"} icon={pending ? "clock" : "arrow-right"} onPress={() => go(pending ? "/host/status" : "/host/apply")} />
@@ -497,7 +461,6 @@ function HostJourneyHome() {
 export function HostExplore() {
   const auth = useAuth();
   const d = useDemo();
-  const imageHeight = Math.min(230, Math.max(165, useWindowDimensions().width * 0.5));
   const [members, setMembers] = useState<HostMaleMember[]>([]);
   const [callOptions, setCallOptions] = useState({
     online: false,
@@ -579,7 +542,7 @@ export function HostExplore() {
   }
 
   return (
-    <Shell tab="Explore" refreshing={refreshing} onRefresh={refresh}>
+    <Shell tab="Explore" wide refreshing={refreshing} onRefresh={refresh}>
       <Row style={{ justifyContent: "space-between", alignItems: "center", paddingHorizontal: 2 }}>
         <View style={{ gap: 1 }}>
           <T size={21} bold>Discover</T>
@@ -610,23 +573,16 @@ export function HostExplore() {
       {loading ? (
         <LoadingCards count={3} />
       ) : members.length ? (
-        <View
-          style={{
-            flexDirection: "row",
-            flexWrap: "wrap",
-            justifyContent: "space-between",
-            rowGap: 12,
-          }}
-        >
+        <Grid minItemWidth={160} maxColumns={5} gap={12}>
           {members.map((member) => (
             <HostMaleMemberCard
               key={member.phone}
               member={member}
               callOptions={callOptions}
-              imageHeight={imageHeight}
+              imageHeight={0}
             />
           ))}
-        </View>
+        </Grid>
       ) : (
         <Empty
           icon="users"
@@ -775,6 +731,7 @@ export function Discovery({ mode = "explore" }: { mode?: string }) {
     <Shell
       title={searching ? "Search people" : favorites ? "Favorites" : undefined}
       tab={mode === "explore" ? "Explore" : undefined}
+      wide
       refreshing={refreshing}
       onRefresh={
         mode === "explore"
@@ -800,14 +757,9 @@ export function Discovery({ mode = "explore" }: { mode?: string }) {
             style={{
               backgroundColor: c.low,
               borderColor: c.line,
-              borderWidth: 1.5,
-              borderRadius: 22,
+              borderWidth: 1,
+              borderRadius: 20,
               padding: 12,
-              shadowColor: c.deep,
-              shadowOpacity: 0.08,
-              shadowRadius: 16,
-              shadowOffset: { width: 0, height: 8 },
-              elevation: 3,
             }}
           >
             <Row style={{ justifyContent: "space-between" }}>
@@ -839,7 +791,7 @@ export function Discovery({ mode = "explore" }: { mode?: string }) {
                   paddingVertical: 8,
                 }}
               >
-                <T bold size={12} color="#ffffff">
+                <T bold size={12} color={c.ink}>
                   Show
                 </T>
               </View>
@@ -874,22 +826,16 @@ export function Discovery({ mode = "explore" }: { mode?: string }) {
       )}
       {mode === "explore" && <Chips compact items={quickFilters} selected={activeQuickFilter} onChange={d.setFilter} />}
       {directoryLoading ? <LoadingCards count={mode === "explore" ? 4 : 3} /> : mode === "explore" ? (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: result.length === 1 ? "center" : "flex-start", gap: 14 }}>
+        <Grid minItemWidth={240} maxColumns={4}>
           {result.map((p, index) => (
-            <View key={p.id} style={{ width: wideLayout ? "48%" : "100%", maxWidth: wideLayout ? 460 : 480 }}>
-              <UserCard person={p} grid index={index} />
-            </View>
+            <UserCard key={p.id} person={p} grid index={index} />
           ))}
-        </View>
-      ) : wideLayout ? (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "stretch", gap: 12 }}>
-          {result.map((p) => (
-            <View key={p.id} style={{ width: "48%", flexGrow: 1, minWidth: 0 }}>
-              <UserCard person={p} />
-            </View>
-          ))}
-        </View>
-      ) : result.map((p) => <UserCard key={p.id} person={p} />)}
+        </Grid>
+      ) : (
+        <Grid minItemWidth={340} maxColumns={2} gap={12}>
+          {result.map((p) => <UserCard key={p.id} person={p} />)}
+        </Grid>
+      )}
       {!directoryLoading && !result.length && (
         <Empty
           title={
@@ -1083,43 +1029,38 @@ export function UserProfile({ id }: { id: string }) {
   const blocked = d.blocked.includes(id);
   const isApprovedHost = d.hostStatus === "approved";
   return (
-    <Shell title="Meet someone new">
-      <View style={{ alignItems: "center", gap: 16, paddingVertical: 15 }}>
-        <Avatar person={p} size={112} />
-        <T size={24} bold>
-          {p.name}, {p.age}
+    <Shell title={p.name}>
+      <View style={{ alignItems: "center", gap: space.sm, paddingTop: space.sm }}>
+        <View style={{ width: "100%", maxWidth: 360, aspectRatio: 1, borderRadius: 28, overflow: "hidden", backgroundColor: c.high, alignItems: "center", justifyContent: "center" }}>
+          {p.photo ? (
+            <Image source={{ uri: p.photo }} resizeMode="cover" accessibilityLabel={`${p.name} profile photo`} style={StyleSheet.absoluteFill} />
+          ) : (
+            <Avatar person={p} size={140} />
+          )}
+          <View style={{ position: "absolute", top: 14, left: 14 }}>
+            <StatusPill status={blocked ? "Offline" : p.status} onPhoto />
+          </View>
+        </View>
+        <T variant="title" style={{ marginTop: space.sm }}>
+          {p.name}{p.age ? `, ${p.age}` : ""}
         </T>
-        <Badge
-          text={blocked ? "Blocked" : p.status}
-          warning={blocked || p.status !== "Available"}
-        />
-        <T color={c.secondary}>
-          {p.city} · {p.languages.join(" · ")}
+        <T variant="callout" color={c.secondary} style={{ textAlign: "center" }}>
+          {[p.city, ...p.languages].filter(Boolean).join(" · ")}
         </T>
+        {blocked ? <Badge text="Blocked" tone="error" /> : null}
       </View>
-      <Card>
-        <T size={18} bold>
-          A little about me
-        </T>
-        <T color={c.secondary}>{p.bio}</T>
-        <Row style={{ flexWrap: "wrap" }}>
-          {p.interests.map((x) => (
-            <Chip key={x} title={x} />
-          ))}
-        </Row>
-      </Card>
       {!blocked && (
         <>
           {!isApprovedHost && p.status === "Available" && callCapabilities &&
             (callCapabilities.audio || callCapabilities.video) && <Row>
             {callCapabilities.audio && <Button
-              title="Audio call"
+              title={`Audio · ${callCoinsPerMinute("audio")}/min`}
               icon="phone"
               style={{ flex: 1 }}
               onPress={() => go(`/calls/outgoing/${id}?type=audio`)}
             />}
             {callCapabilities.video && <Button
-              title="Video"
+              title={`Video · ${callCoinsPerMinute("video")}/min`}
               icon="video"
               variant="secondary"
               style={{ flex: 1 }}
@@ -1135,83 +1076,94 @@ export function UserProfile({ id }: { id: string }) {
               Send a message, or try calling when they’re available.
             </Notice>
           )}
-          {d.paid && !isApprovedHost && (
-            <T mono size={11} color={c.muted}>
-              Audio {d.callSlabs.find(row => row.call_type === 'AUDIO')?.diamonds_per_minute ?? '—'} hearts/min · Video {d.callSlabs.find(row => row.call_type === 'VIDEO')?.diamonds_per_minute ?? '—'} hearts/min
-            </T>
-          )}
           <Button
-            title="Start a conversation"
+            title="Send a message"
             icon="message-circle"
             variant="secondary"
             onPress={() => go(`/chat/${id}`)}
           />
+          {d.paid && !isApprovedHost && (
+            <T variant="caption" color={c.muted} style={{ textAlign: "center" }}>
+              {`Calls are billed per started minute: audio ${callCoinsPerMinute("audio")} coins, video ${callCoinsPerMinute("video")} coins.`}
+            </T>
+          )}
         </>
       )}
-      <Row>
-        <IconButton
+      {p.bio || p.interests.length ? (
+        <Card>
+          <T variant="headline">About me</T>
+          {p.bio ? <T color={c.secondary}>{p.bio}</T> : null}
+          {p.interests.length ? (
+            <Row style={{ flexWrap: "wrap", gap: 6 }}>
+              {p.interests.map((x) => (
+                <Chip key={x} title={x} />
+              ))}
+            </Row>
+          ) : null}
+        </Card>
+      ) : null}
+      <SettingsGroup>
+        <Setting
+          title={d.favorites.includes(id) ? "Remove from favorites" : "Add to favorites"}
           icon="heart"
-          label={
-            d.favorites.includes(id)
-              ? "Remove from favorites"
-              : "Add to favorites"
-          }
-          active={d.favorites.includes(id)}
           onPress={() => d.toggleFavorite(id)}
         />
-        <IconButton
-          icon="flag"
-          label="Report"
-          onPress={() => go(`/report/${id}`)}
-        />
-        <IconButton
+        <Setting title="Report a concern" icon="flag" onPress={() => go(`/report/${id}`)} />
+        <Setting
+          title={blocked ? "Unblock" : "Block"}
           icon={blocked ? "user-check" : "user-x"}
-          label={blocked ? "Unblock" : "Block"}
           danger={!blocked}
           onPress={() => go(`/block/${id}`)}
         />
-      </Row>
+      </SettingsGroup>
     </Shell>
   );
 }
-export function Conversations() {
+type ConversationItem = { otherPhone: string; text: string; time: string; username?: string | null; displayName?: string | null; avatarUrl?: string | null; isHost?: boolean };
+/** Loads and keeps the member's conversation list fresh. */
+function useConversations(enabled = true) {
   const auth = useAuth();
-  const d = useDemo();
-  const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
-  const [conversations, setConversations] = useState<{ otherPhone: string; text: string; time: string; username?: string | null; displayName?: string | null; avatarUrl?: string | null; isHost?: boolean }[]>([]);
-  const loadConversations = async () => {
-    if (!auth.demoPhone) {
+  const [conversations, setConversations] = useState<ConversationItem[]>([]);
+  useEffect(() => {
+    if (!enabled || !auth.demoPhone) {
       setLoading(false);
       return;
     }
-    try {
-      const rows = await fetchPhoneConversations(auth.demoPhone);
-      setLoadError("");
-      setConversations(rows.map((row) => ({
-        otherPhone: row.other_phone,
-        text: row.last_text,
-        time: formatChatTimestamp(row.last_created_at),
-        username: row.other_username,
-        displayName: row.other_display_name,
-        avatarUrl: row.other_avatar_url,
-        isHost: row.other_is_host,
-      })));
-    } catch (error) {
-      console.error("Failed to load conversations:", error);
-      setLoadError("We couldn't load your conversations. Please check your connection.");
-    } finally {
-      setLoading(false);
-    }
-  };
-  useEffect(() => {
-    if (!auth.demoPhone) return;
-    void loadConversations().catch((error) => console.error("Failed to load conversations:", error));
-    const refresh = setInterval(() => { void loadConversations().catch(console.error); }, 5000);
-    const unsubscribe = subscribeToAllPhoneMessages(auth.demoPhone, () => { void loadConversations().catch(console.error); });
+    const phone = auth.demoPhone;
+    const loadConversations = async () => {
+      try {
+        const rows = await fetchPhoneConversations(phone);
+        setLoadError("");
+        setConversations(rows.map((row) => ({
+          otherPhone: row.other_phone,
+          text: row.last_text,
+          time: formatChatTimestamp(row.last_created_at),
+          username: row.other_username,
+          displayName: row.other_display_name,
+          avatarUrl: row.other_avatar_url,
+          isHost: row.other_is_host,
+        })));
+      } catch (error) {
+        console.error("Failed to load conversations:", error);
+        setLoadError("We couldn't load your conversations. Please check your connection.");
+      } finally {
+        setLoading(false);
+      }
+    };
+    void loadConversations();
+    const refresh = setInterval(() => { void loadConversations(); }, 5000);
+    const unsubscribe = subscribeToAllPhoneMessages(phone, () => { void loadConversations(); });
     return () => { clearInterval(refresh); unsubscribe(); };
-  }, [auth.demoPhone]);
+  }, [auth.demoPhone, enabled]);
+  return { loading, loadError, conversations };
+}
+
+function ConversationList({ selectedId, padded = false }: { selectedId?: string; padded?: boolean }) {
+  const d = useDemo();
+  const { loading, loadError, conversations } = useConversations();
+  const [query, setQuery] = useState("");
   const list = conversations
     .map((conversation) => ({
       conversation,
@@ -1235,8 +1187,8 @@ export function Conversations() {
     }))
     .filter((item) => item.person.name.toLowerCase().includes(query.toLowerCase()));
   return (
-    <Shell tab="Messages">
-      <Section title="Messages" />
+    <View style={{ gap: space.md, padding: padded ? space.lg : 0 }}>
+      {padded ? <T variant="title">Messages</T> : null}
       <Field
         label="Search conversations"
         placeholder="Find a conversation"
@@ -1244,47 +1196,48 @@ export function Conversations() {
         onChange={setQuery}
       />
       {loadError ? <Notice tone="error">{loadError}</Notice> : null}
-      {loading ? <LoadingCards count={3} /> : list.map(({ person, conversation }) => {
-        if (!person) return null;
-        return (
-          <Pressable
-            key={conversation.otherPhone}
-            accessibilityRole="button"
-            accessibilityLabel={`Open conversation with ${person.name}`}
-            onPress={() => {
-              go(`/chat/phone_${conversation.otherPhone.replace("+", "")}`);
-            }}
-            style={({ pressed }) => ({
-              backgroundColor: c.low,
-              padding: 18,
-              borderRadius: 24,
-              borderWidth: 1,
-              borderColor: c.line,
-              opacity: pressed ? 0.86 : 1,
-              shadowColor: "#1a102f",
-              shadowOpacity: 0.08,
-              shadowRadius: 18,
-              shadowOffset: { width: 0, height: 10 },
-              elevation: 3,
-            })}
-          >
-            <Row>
-              <Avatar person={person} />
-              <View style={{ flex: 1, gap: 5 }}>
-                <Row style={{ justifyContent: "space-between" }}>
-                  <T bold>{person.name}</T>
-                  <T mono size={11} color={c.muted}>
-                    {conversation.time}
-                  </T>
+      {loading ? <LoadingCards count={3} /> : list.length ? (
+        <SettingsGroup>
+          {list.map(({ person, conversation }) => {
+            const personId = `phone_${conversation.otherPhone.replace("+", "")}`;
+            const selected = selectedId === personId;
+            return (
+              <Pressable
+                key={conversation.otherPhone}
+                accessibilityRole="button"
+                accessibilityLabel={`Open conversation with ${person.name}`}
+                accessibilityState={{ selected }}
+                onPress={() => {
+                  if (selectedId) router.replace(`/chat/${personId}` as never);
+                  else go(`/chat/${personId}`);
+                }}
+                style={(state) => {
+                  const { pressed, hovered } = state as typeof state & { hovered?: boolean };
+                  return {
+                    paddingHorizontal: 14,
+                    paddingVertical: 12,
+                    backgroundColor: selected ? c.high : pressed || hovered ? c.surface : "transparent",
+                    ...(Platform.OS === "web" ? { cursor: "pointer" } : {}),
+                  };
+                }}
+              >
+                <Row style={{ gap: space.md }}>
+                  <Avatar person={person} size={48} />
+                  <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
+                    <Row style={{ justifyContent: "space-between", gap: space.sm }}>
+                      <T bold size={15} numberOfLines={1} style={{ flex: 1 }}>{person.name}</T>
+                      <T size={11.5} color={c.muted}>{conversation.time}</T>
+                    </Row>
+                    <T size={13} color={c.secondary} numberOfLines={1}>
+                      {conversation.text}
+                    </T>
+                  </View>
                 </Row>
-                <T size={13} color={c.secondary} numberOfLines={1}>
-                  {conversation.text}
-                </T>
-              </View>
-            </Row>
-          </Pressable>
-        );
-      })}
+              </Pressable>
+            );
+          })}
+        </SettingsGroup>
+      ) : null}
       {!loading && !loadError && !list.length && (
         <Empty
           title={query.trim() ? "No conversations found" : "Start with a hello"}
@@ -1293,11 +1246,30 @@ export function Conversations() {
           onPress={() => query.trim() ? setQuery("") : go("/explore")}
         />
       )}
+    </View>
+  );
+}
+
+export function Conversations() {
+  const { isDesktop } = useLayout();
+  if (isDesktop) {
+    return (
+      <Shell tab="Messages" scroll={false} aside={<ScrollView><ConversationList padded selectedId="" /></ScrollView>}>
+        <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+          <Empty icon="message-square" title="Your messages" message="Choose a conversation on the left to start chatting." />
+        </View>
+      </Shell>
+    );
+  }
+  return (
+    <Shell tab="Messages">
+      <ConversationList />
     </Shell>
   );
 }
 export function Chat({ id }: { id: string }) {
   const { translate } = useLanguage();
+  const { isDesktop } = useLayout();
   const d = useDemo();
   const { refreshUnreadMessageCount, refreshUnreadNotificationCount, setOpenChatPhone } = d;
   const auth = useAuth();
@@ -1408,41 +1380,51 @@ export function Chat({ id }: { id: string }) {
         );
       });
   };
+  const paysPerMessage = d.profile.gender === "Male" && !isApprovedHost;
   return (
     <Shell
       title="Conversation"
       scrollToEndToken={liveMessages.at(-1)?.id}
+      aside={isDesktop ? <ScrollView><ConversationList padded selectedId={id} /></ScrollView> : undefined}
       stickyContentHeader={
-        <Row>
-          <Avatar person={chatPerson} size={44} />
-          <View style={{ flex: 1 }}>
+        <Row style={{ gap: space.md }}>
+          <Avatar person={chatPerson} size={42} />
+          <View style={{ flex: 1, minWidth: 0 }}>
             {isApprovedHost ? (
-              <T bold size={17}>
+              <T bold size={16} numberOfLines={1}>
                 {hostCallerUsername ? `@${hostCallerUsername}` : "Caller"}
               </T>
             ) : (
               <Pressable onPress={() => go(`/user/${id}`)}>
-                <T bold size={17}>{p.name}</T>
+                <T bold size={16} numberOfLines={1}>{p.name}</T>
               </Pressable>
             )}
-            <T mono size={10} color={c.mint}>
-              {blocked ? "BLOCKED" : presenceText(p.status).toUpperCase()}
-            </T>
+            {blocked ? (
+              <T size={12} color={c.danger}>Blocked</T>
+            ) : (
+              <Row style={{ gap: 6 }}>
+                <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: presenceColor(p.status) }} />
+                <T size={12} color={c.secondary}>{presenceText(p.status)}</T>
+              </Row>
+            )}
           </View>
-          {!blocked && <IconButton
-            icon="shield"
-            label="Safety options"
-            onPress={() => go(`/report/${id}`)}
-          />}
           {!isApprovedHost && !blocked && callCapabilities?.audio === true && <IconButton
+            plain
             icon="phone"
             label="Audio call"
             onPress={() => go(`/calls/outgoing/${id}?type=audio`)}
           />}
           {!isApprovedHost && !blocked && callCapabilities?.video === true && <IconButton
+            plain
             icon="video"
             label="Video call"
             onPress={() => go(`/calls/outgoing/${id}?type=video`)}
+          />}
+          {!blocked && <IconButton
+            plain
+            icon="shield"
+            label="Safety options"
+            onPress={() => go(`/report/${id}`)}
           />}
         </Row>
       }
@@ -1452,97 +1434,115 @@ export function Chat({ id }: { id: string }) {
             You blocked this person. Unblock them to continue.
           </Notice>
         ) : (
-          <Row
-            style={{ backgroundColor: c.high, padding: 6, borderRadius: 32 }}
-          >
-            <TextInput
-              accessibilityLabel={translate("Message")}
-              placeholder={translate("Type a message…")}
-              placeholderTextColor={c.muted}
-              value={text}
-              onChangeText={(v) => d.setDrafts((x) => ({ ...x, [id]: v }))}
-              multiline
-              maxLength={500}
-              style={[
-                s.input,
-                {
-                  flex: 1,
-                  borderWidth: 0,
-                  // Keep a one-line draft vertically centered in browsers while
-                  // still allowing the composer to grow for longer messages.
-                  minHeight: 44,
-                  paddingHorizontal: 12,
-                  paddingVertical: Platform.OS === "web" ? 11 : 10,
-                  lineHeight: 22,
-                  textAlignVertical: "center",
-                  maxHeight: 110,
-                  backgroundColor: "transparent",
-                },
-              ]}
-            />
-            <IconButton
-              icon="send"
-              label="Send message"
-              active={!!text.trim()}
-              onPress={send}
-            />
-          </Row>
+          <View style={{ gap: 6 }}>
+            <Row style={{ alignItems: "flex-end", gap: space.sm }}>
+              <View style={{ flex: 1, backgroundColor: c.low, borderRadius: 24, borderWidth: 1, borderColor: c.line, paddingHorizontal: 4 }}>
+                <TextInput
+                  accessibilityLabel={translate("Message")}
+                  placeholder={translate("Type a message…")}
+                  placeholderTextColor={c.muted}
+                  value={text}
+                  onChangeText={(v) => d.setDrafts((x) => ({ ...x, [id]: v }))}
+                  multiline
+                  maxLength={500}
+                  onKeyPress={(event) => {
+                    // Enter sends on desktop web; Shift+Enter adds a new line.
+                    const native = event.nativeEvent as { key: string; shiftKey?: boolean };
+                    if (Platform.OS === "web" && native.key === "Enter" && !native.shiftKey) {
+                      (event as unknown as { preventDefault: () => void }).preventDefault();
+                      send();
+                    }
+                  }}
+                  style={[
+                    s.input,
+                    {
+                      flex: undefined,
+                      minHeight: 46,
+                      paddingHorizontal: 14,
+                      paddingVertical: Platform.OS === "web" ? 12 : 11,
+                      lineHeight: 21,
+                      textAlignVertical: "center",
+                      maxHeight: 120,
+                    },
+                    Platform.OS === "web" ? ({ outlineStyle: "none" } as never) : null,
+                  ]}
+                />
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Send message"
+                disabled={!text.trim()}
+                onPress={() => {
+                  haptic();
+                  send();
+                }}
+                style={{
+                  width: 46,
+                  height: 46,
+                  borderRadius: 23,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: text.trim() ? c.mint : c.highest,
+                }}
+              >
+                <Icon name="send" size={19} color={c.ink} />
+              </Pressable>
+            </Row>
+            {paysPerMessage ? (
+              <T variant="caption" color={c.muted} style={{ textAlign: "center" }}>
+                {`Each message costs ${MESSAGE_COINS} coin · Balance ${d.balance.toLocaleString("en-IN")} coins`}
+              </T>
+            ) : null}
+          </View>
         )
       }
     >
       {chatError ? <Notice error>{chatError}</Notice> : null}
-      {messagesLoading ? <LoadingCards count={3} /> : liveMessages.map((m, index) => ({
-        id: m.id,
-        text: m.text,
-        mine: m.sender_phone === auth.demoPhone,
-        image: false,
-        time: new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-        date: m.created_at,
-        showDate: index === 0 || chatDateKey(liveMessages[index - 1].created_at) !== chatDateKey(m.created_at),
-        failed: false,
-      })).map((m) => (
+      {messagesLoading ? <LoadingCards count={3} /> : liveMessages.map((m, index) => {
+        const mine = m.sender_phone === auth.demoPhone;
+        const previous = liveMessages[index - 1];
+        const showDate = index === 0 || chatDateKey(previous.created_at) !== chatDateKey(m.created_at);
+        const grouped = !showDate && previous?.sender_phone === m.sender_phone;
+        return (
           <Fragment key={m.id}>
-            {m.showDate && <Row style={{ justifyContent: "center", marginTop: 8 }}><Chip title={formatChatDate(m.date)} /></Row>}
+            {showDate && (
+              <View style={{ alignSelf: "center", marginVertical: space.sm, paddingHorizontal: 12, paddingVertical: 4, borderRadius: 999, backgroundColor: c.high }}>
+                <T size={11.5} mono color={c.secondary}>{formatChatDate(m.created_at)}</T>
+              </View>
+            )}
             <View
               style={{
-                alignSelf: m.mine ? "flex-end" : "flex-start",
-                maxWidth: "88%",
-                gap: 5,
+                alignSelf: mine ? "flex-end" : "flex-start",
+                maxWidth: "82%",
+                marginTop: grouped ? -6 : 0,
               }}
             >
-            <Pressable
-              onPress={() => (m.image ? go(`/media/${id}`) : undefined)}
-              style={{
-                padding: 17,
-                borderRadius: 22,
-                borderTopRightRadius: m.mine ? 4 : 22,
-                borderTopLeftRadius: m.mine ? 22 : 4,
-                backgroundColor: m.mine ? c.mint : c.low,
-              }}
-            >
-              {m.image && (
-                <Icon name="image" size={48} color={m.mine ? c.ink : c.mint} />
-              )}
-              <T color={m.mine ? c.ink : c.text}>{m.text}</T>
-            </Pressable>
-            <T mono size={10} color={m.failed ? c.error : c.muted}>
-              {m.time}{" "}
-              {m.mine ? (m.failed ? "· Failed" : "· Sent") : ""}
-            </T>
-            {m.failed && (
-              <Button
-                title="Retry message"
-                variant="secondary"
-                onPress={() =>
-                  d.setMessages((v) =>
-                    v.map((x) => (x.id === m.id ? { ...x, failed: false } : x)),
-                  )
-                }
-              />
-            )}
+              <View
+                style={{
+                  paddingHorizontal: 14,
+                  paddingTop: 9,
+                  paddingBottom: 7,
+                  borderRadius: 20,
+                  borderBottomRightRadius: mine ? 6 : 20,
+                  borderBottomLeftRadius: mine ? 20 : 6,
+                  backgroundColor: mine ? c.mint : c.low,
+                  borderWidth: mine ? 0 : 1,
+                  borderColor: c.line,
+                  gap: 2,
+                }}
+              >
+                <T size={15} color={mine ? c.ink : c.text} style={{ lineHeight: 21 }}>{m.text}</T>
+                <T size={10.5} color={mine ? "rgba(255,255,255,0.75)" : c.muted} style={{ alignSelf: "flex-end" }}>
+                  {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                </T>
+              </View>
             </View>
           </Fragment>
-        ))}
+        );
+      })}
+      {!messagesLoading && !liveMessages.length && !chatError ? (
+        <Empty icon="message-circle" title="Say hello" message={paysPerMessage ? `Start the conversation. Each message costs ${MESSAGE_COINS} coin.` : "Start the conversation."} />
+      ) : null}
       {d.later && (
         <Button
           title="Rate call later"

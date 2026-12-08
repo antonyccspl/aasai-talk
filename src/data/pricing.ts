@@ -28,3 +28,6 @@ export function formatCoins(amount: number) {
     maximumFractionDigits: 1,
   }).format(Math.abs(amount));
 }
+
+/** Coins charged per message sent by a male member (server: send_phone_message). */
+export const MESSAGE_COINS = 1;

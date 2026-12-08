@@ -1179,6 +1179,7 @@ export function Shell({
   scrollToEndToken,
   stickyContentHeader,
   wide = false,
+  aside,
 }: {
   title?: string;
   tab?: string;
@@ -1198,6 +1199,8 @@ export function Shell({
   stickyContentHeader?: React.ReactNode;
   /** Let the content use the full desktop width (grids, two-pane layouts). */
   wide?: boolean;
+  /** Secondary column shown beside the content on desktop (e.g. a list). */
+  aside?: React.ReactNode;
 }) {
   const d = useDemo();
   const auth = useAuth();
@@ -1538,6 +1541,7 @@ export function Shell({
         {showSidebar ? (
           <View style={{ flex: 1, flexDirection: "row" }}>
             <Sidebar tabs={tabs} active={tab} />
+            {aside ? <View style={s.aside}>{aside}</View> : null}
             {body}
           </View>
         ) : (
@@ -1736,6 +1740,12 @@ export const s = StyleSheet.create({
     borderRightWidth: 1,
     borderRightColor: c.line,
     backgroundColor: c.low,
+  },
+  aside: {
+    width: 340,
+    borderRightWidth: 1,
+    borderRightColor: c.line,
+    backgroundColor: c.background,
   },
   sideItem: {
     flexDirection: "row",
