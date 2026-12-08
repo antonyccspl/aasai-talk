@@ -16,6 +16,7 @@ import {
   Image,
   Keyboard,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   type PressableStateCallbackType,
@@ -880,6 +881,55 @@ export function Wave({ large }: { large?: boolean }) {
         />
       ))}
     </Row>
+  );
+}
+/** Modal bottom sheet with a grab handle; centred card on wide screens. */
+export function BottomSheet({
+  visible,
+  onClose,
+  title,
+  children,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  title?: string;
+  children: React.ReactNode;
+}) {
+  const insets = useSafeAreaInsets();
+  const { isTablet } = useLayout();
+  return (
+    <Modal transparent visible={visible} animationType={isTablet ? "fade" : "slide"} onRequestClose={onClose}>
+      <View style={{ flex: 1, justifyContent: isTablet ? "center" : "flex-end", alignItems: "center", backgroundColor: c.scrim }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={StyleSheet.absoluteFill} />
+        <View
+          style={[
+            {
+              width: "100%",
+              maxWidth: 560,
+              maxHeight: "88%",
+              backgroundColor: c.background,
+              borderTopLeftRadius: 24,
+              borderTopRightRadius: 24,
+              borderBottomLeftRadius: isTablet ? 24 : 0,
+              borderBottomRightRadius: isTablet ? 24 : 0,
+              paddingBottom: isTablet ? space.lg : Math.max(insets.bottom, space.lg),
+            },
+            elevation.lg,
+          ]}
+        >
+          {!isTablet && <View style={{ alignSelf: "center", width: 40, height: 5, borderRadius: 3, backgroundColor: c.highest, marginTop: 8 }} />}
+          {title ? (
+            <Row style={{ paddingHorizontal: space.xl, paddingTop: space.lg, justifyContent: "space-between" }}>
+              <T variant="title" style={{ flex: 1 }}>{title}</T>
+              <IconButton plain icon="x" label="Close" onPress={onClose} />
+            </Row>
+          ) : null}
+          <ScrollView contentContainerStyle={{ padding: space.xl, paddingTop: space.md, gap: space.md }}>
+            {children}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
   );
 }
 /** Small status pill: coloured dot plus label. */

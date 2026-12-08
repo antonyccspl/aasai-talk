@@ -43,10 +43,12 @@ import {
     Setting,
     Shell,
     T,
-    Wave
+    Wave,
+  SettingsGroup,
+  BottomSheet,
 } from "./components";
 import { coins, duration, people, personFor, talkTime, useDemo } from "./store";
-import { colors as c } from "./theme";
+import { colors as c, feedback, space } from "./theme";
 import { useLanguage } from "./language";
 import { ZegoMedia } from "./zego-media";
 
@@ -1209,7 +1211,7 @@ function CallScreenContent({
             gap: fullscreenVideo ? 0 : 10,
             flex: fullscreenVideo ? 1 : undefined,
             minHeight: fullscreenVideo ? 0 : undefined,
-            backgroundColor: fullscreenVideo ? "#0b1114" : "transparent",
+            backgroundColor: fullscreenVideo ? c.night : "transparent",
           }}
         >
           {!fullscreenVideo && showVideoSafetyReminder && (
@@ -1257,7 +1259,7 @@ function CallScreenContent({
               height: fullscreenVideo ? undefined : videoStageHeight,
               flex: fullscreenVideo ? 1 : undefined,
               minHeight: fullscreenVideo ? 0 : undefined,
-              backgroundColor: "#14201c",
+              backgroundColor: c.night,
               borderColor: fullscreenVideo ? "transparent" : c.line,
               borderWidth: fullscreenVideo ? 0 : 1,
               overflow: "hidden",
@@ -1269,7 +1271,7 @@ function CallScreenContent({
             <CallMediaBoundary
               key={`${mediaSessionId}-${mediaRetryKey}`}
               onFailure={onMediaError}
-              fallback={<View style={{ flex: 1, backgroundColor: "#14201c" }} />}
+              fallback={<View style={{ flex: 1, backgroundColor: c.night }} />}
             >
               <ZegoMedia
                 sessionId={mediaSessionId}
@@ -1672,17 +1674,17 @@ function CallScreenContent({
       >
         <View
           accessibilityLiveRegion="assertive"
-          style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24, backgroundColor: "rgba(42, 8, 17, 0.68)" }}
+          style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24, backgroundColor: c.scrim }}
         >
-          <View style={{ width: "100%", maxWidth: 420, gap: 16, padding: 24, borderRadius: 26, backgroundColor: "#fff7f7", borderWidth: 2, borderColor: "#fb7185" }}>
-            <View style={{ width: 54, height: 54, borderRadius: 27, alignItems: "center", justifyContent: "center", backgroundColor: "#ffe4e6" }}>
+          <View style={{ width: "100%", maxWidth: 420, gap: 16, padding: 24, borderRadius: 24, backgroundColor: c.low, borderWidth: 1, borderColor: feedback.error.border }}>
+            <View style={{ width: 54, height: 54, borderRadius: 27, alignItems: "center", justifyContent: "center", backgroundColor: feedback.error.iconBackground }}>
               <Icon name="shield" size={28} color={c.error} />
             </View>
             <T size={22} bold color={c.error}>Safety alert</T>
-            <T size={15} color="#881337">
+            <T size={15} color={feedback.error.text}>
               Nudity or explicit sexual content was detected in this video call. This violates Aasai Talk’s safety policy.
             </T>
-            <T size={13} color="#881337">
+            <T size={13} color={feedback.error.text}>
               You can end the call or choose to continue.
             </T>
             <Button
@@ -1701,61 +1703,41 @@ function CallScreenContent({
           </View>
         </View>
       </Modal>
-      <Modal
-        transparent
-        visible={safetyVisible}
-        animationType="slide"
-        onRequestClose={() => setSafetyVisible(false)}
-      >
-        <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(15,18,17,0.46)" }}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Close safety options"
-            onPress={() => setSafetyVisible(false)}
-            style={{ flex: 1 }}
-          />
-          <View style={{ gap: 10, padding: 20, paddingBottom: 28, backgroundColor: c.background, borderTopLeftRadius: 24, borderTopRightRadius: 24 }}>
-            <T size={20} bold>Call safety</T>
-            <T size={13} color={c.secondary}>End the call any time. You can report or block this person without continuing the conversation.</T>
-            <T size={12} color={c.secondary}>
-              Reports include your selected reason and basic call details only.
-              Audio and video calls are not recorded or stored.
-            </T>
-            {[
-              "Poor audio quality",
-              "Poor video quality",
-              "Nudity or sexual content",
-              "Call dropped or could not connect",
-              "Abusive or unsafe behavior",
-              "Spam or inappropriate contact",
-              "Other call issue",
-            ].map((reason) => (
-              <Button
-                key={reason}
-                title={reason}
-                variant="secondary"
-                disabled={safetyBusy}
-                style={{ minHeight: 44, paddingVertical: 8 }}
-                onPress={() => void reportCallIssue(reason)}
-              />
-            ))}
-            {safetyError ? <Notice error>{safetyError}</Notice> : null}
-            <Button
-              title={safetyBusy ? "Blocking…" : "Block this person and end call"}
-              icon="slash"
-              variant="danger"
-              disabled={safetyBusy}
-              onPress={() => void blockCallParticipant()}
+      <BottomSheet visible={safetyVisible} title="Call safety" onClose={() => setSafetyVisible(false)}>
+        <T size={13.5} color={c.secondary}>End the call any time. You can report or block this person without continuing the conversation.</T>
+        <SettingsGroup title="Report a problem" footer="Reports include your selected reason and basic call details only. Audio and video calls are not recorded or stored.">
+          {[
+            "Poor audio quality",
+            "Poor video quality",
+            "Nudity or sexual content",
+            "Call dropped or could not connect",
+            "Abusive or unsafe behavior",
+            "Spam or inappropriate contact",
+            "Other call issue",
+          ].map((reason) => (
+            <Setting
+              key={reason}
+              title={reason}
+              icon="flag"
+              onPress={safetyBusy ? undefined : () => void reportCallIssue(reason)}
             />
-            <Button
-              title="Close"
-              variant="secondary"
-              disabled={safetyBusy}
-              onPress={() => setSafetyVisible(false)}
-            />
-          </View>
-        </View>
-      </Modal>
+          ))}
+        </SettingsGroup>
+        {safetyError ? <Notice error>{safetyError}</Notice> : null}
+        <Button
+          title="Block this person and end call"
+          icon="slash"
+          variant="danger"
+          loading={safetyBusy}
+          onPress={() => void blockCallParticipant()}
+        />
+        <Button
+          title="Close"
+          variant="ghost"
+          disabled={safetyBusy}
+          onPress={() => setSafetyVisible(false)}
+        />
+      </BottomSheet>
     </Shell>
   );
 }
@@ -1810,113 +1792,113 @@ export function CallsList() {
       (filter === "Incoming" && x.incoming) ||
       (filter === "Outgoing" && !x.incoming),
   );
+  const dayLabel = (value: string) => {
+    const date = new Date(value);
+    const today = new Date();
+    const yesterday = new Date();
+    yesterday.setDate(today.getDate() - 1);
+    if (date.toDateString() === today.toDateString()) return translate("Today");
+    if (date.toDateString() === yesterday.toDateString()) return translate("Yesterday");
+    return date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: date.getFullYear() === today.getFullYear() ? undefined : "numeric" });
+  };
+  const groups: { label: string; calls: typeof list }[] = [];
+  for (const call of list) {
+    const label = dayLabel(call.created_at);
+    const group = groups.at(-1);
+    if (group?.label === label) group.calls.push(call);
+    else groups.push({ label, calls: [call] });
+  }
   return (
     <Shell tab="Calls" refreshing={refreshing} onRefresh={refresh}>
-      <T size={24} bold>
-        Your conversations
-      </T>
-      <T color={c.secondary}>A little history. A reason to reconnect.</T>
+      <View style={{ gap: 2 }}>
+        <T variant="title">Calls</T>
+        <T variant="callout" color={c.secondary}>A little history. A reason to reconnect.</T>
+      </View>
       <Chips
+        compact
         items={["All", "Audio", "Video", "Missed", "Incoming", "Outgoing"]}
         selected={filter}
         onChange={setFilter}
       />
-      <Section title="Recent calls" />
       {historyError ? <Notice tone="error">{historyError}</Notice> : null}
-      {historyLoading ? <LoadingCards count={3} /> : list.map((call) => {
-        const personId = `phone_${call.other_phone.replace("+", "")}`;
-        const directoryPerson = people.find((item) => item.id === personId);
-        const person = directoryPerson ?? {
-          id: personId,
-          name: isHost
-            ? call.counterpart_username ? `@${call.counterpart_username}` : "Caller"
-            : call.counterpart_display_name || "Conversation",
-          age: 0,
-          gender: "",
-          city: "",
-          languages: [],
-          interests: [],
-          bio: "",
-          status: "Offline" as const,
-          color: c.mint,
-          ...(call.counterpart_avatar_url ? { photo: call.counterpart_avatar_url } : {}),
-        };
-        const canCallPerson = person.status === "Available";
-        return (
-          <Card key={call.id} style={{ padding: 12, gap: 10, borderRadius: 24, shadowColor: "#1a102f", shadowOpacity: 0.08, shadowRadius: 18, shadowOffset: { width: 0, height: 10 }, elevation: 4 }}>
-            <Row>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`View ${person.name}'s call details`}
-                onPress={() => go(`/calls/detail/${call.id}`)}
-              >
-                <Avatar person={person} size={46} />
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => go(`/calls/detail/${call.id}`)}
-                style={{ flex: 1 }}
-              >
-                <T bold size={14}>
-                  {person.name}
-                </T>
-                <T size={12} color={c.secondary}>
-                  {`${translate(call.incoming ? "Incoming" : "Outgoing")} · ${translate(call.status[0].toUpperCase() + call.status.slice(1))} · ${duration(call.duration_seconds)}`}
-                </T>
-                <T size={12} color={c.secondary}>
-                  {new Date(call.created_at).toLocaleString(undefined, {
-                    day: "numeric", month: "short", year: "numeric",
-                    hour: "numeric", minute: "2-digit",
-                  })}
-                </T>
-                {!isHost && call.counterpart_is_host && call.counterpart_last_seen_at ? (
-                  <T size={11} color={c.secondary}>
-                    Last seen {formatLastSeen(call.counterpart_last_seen_at)}
-                  </T>
-                ) : null}
-                {!call.incoming && (
-                  <T mono size={11} color={c.warning}>
-                    View receipt for coin details
-                  </T>
+      {historyLoading ? <LoadingCards count={3} /> : groups.map((group) => (
+        <SettingsGroup key={group.label} title={group.label}>
+          {group.calls.map((call) => {
+            const personId = `phone_${call.other_phone.replace("+", "")}`;
+            const directoryPerson = people.find((item) => item.id === personId);
+            const person = directoryPerson ?? {
+              id: personId,
+              name: isHost
+                ? call.counterpart_username ? `@${call.counterpart_username}` : "Caller"
+                : call.counterpart_display_name || "Conversation",
+              age: 0,
+              gender: "",
+              city: "",
+              languages: [],
+              interests: [],
+              bio: "",
+              status: "Offline" as const,
+              color: c.mint,
+              ...(call.counterpart_avatar_url ? { photo: call.counterpart_avatar_url } : {}),
+            };
+            const canCallPerson = person.status === "Available";
+            const missed = call.status !== "ended";
+            const statusLabel = translate(call.status[0].toUpperCase() + call.status.slice(1));
+            return (
+              <View key={call.id}>
+                <Row style={{ paddingHorizontal: 14, paddingVertical: 10, gap: space.md }}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`View call details with ${person.name}`}
+                    onPress={() => go(`/calls/detail/${call.id}`)}
+                    style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: space.md, minWidth: 0 }}
+                  >
+                    <Avatar person={person} size={46} />
+                    <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                      <T bold size={15} numberOfLines={1} color={missed ? c.danger : c.text}>
+                        {person.name}
+                      </T>
+                      <Row style={{ gap: 5 }}>
+                        <Icon
+                          name={call.incoming ? "arrow-down-left" : "arrow-up-right"}
+                          size={13}
+                          color={missed ? c.danger : c.success}
+                        />
+                        <Icon name={call.call_type === "video" ? "video" : "phone"} size={12} color={c.muted} />
+                        <T size={12.5} color={c.secondary} numberOfLines={1} style={{ flexShrink: 1 }}>
+                          {missed
+                            ? statusLabel
+                            : `${duration(call.duration_seconds)} · ${new Date(call.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`}
+                        </T>
+                      </Row>
+                      {!isHost && call.counterpart_is_host && call.counterpart_last_seen_at && !canCallPerson ? (
+                        <T size={11} color={c.muted}>Last seen {formatLastSeen(call.counterpart_last_seen_at)}</T>
+                      ) : null}
+                    </View>
+                  </Pressable>
+                  {!isHost && canCallPerson && (
+                    <CallHistoryActions key={person.id} personId={person.id} personName={person.name} />
+                  )}
+                  <IconButton
+                    plain
+                    icon="more-horizontal"
+                    label={`More actions for ${person.name}`}
+                    active={menuCall === call.id}
+                    onPress={() => setMenuCall((v) => (v === call.id ? null : call.id))}
+                  />
+                </Row>
+                {menuCall === call.id && (
+                  <Row style={{ gap: 8, paddingHorizontal: 14, paddingBottom: 12 }}>
+                    <Button title="Message" icon="message-circle" variant="secondary" size="sm" style={{ flex: 1 }} onPress={() => go(`/chat/${person.id}`)} />
+                    <Button title="Details" icon="file-text" variant="secondary" size="sm" style={{ flex: 1 }} onPress={() => go(`/calls/detail/${call.id}`)} />
+                    <Button title="Report" icon="flag" variant="ghost" size="sm" style={{ flex: 1 }} onPress={() => go(`/report/${person.id}`)} />
+                  </Row>
                 )}
-              </Pressable>
-              {!isHost && canCallPerson && (
-                <CallHistoryActions
-                  key={person.id}
-                  personId={person.id}
-                  personName={person.name}
-                />
-              )}
-              <IconButton
-                icon="more-vertical"
-                label={`More actions for ${person.name}`}
-                active={menuCall === call.id}
-                onPress={() =>
-                  setMenuCall((v) => (v === call.id ? null : call.id))
-                }
-              />
-            </Row>
-            {menuCall === call.id && (
-              <Row style={{ gap: 8 }}>
-                <Button
-                  title="Chat"
-                  icon="message-circle"
-                  variant="secondary"
-                  style={{ flex: 1 }}
-                  onPress={() => go(`/chat/${person.id}`)}
-                />
-                <Button
-                  title="Report"
-                  icon="flag"
-                  variant="danger"
-                  style={{ flex: 1 }}
-                  onPress={() => go(`/report/${person.id}`)}
-                />
-              </Row>
-            )}
-          </Card>
-        );
-      })}
+              </View>
+            );
+          })}
+        </SettingsGroup>
+      ))}
       {!historyLoading && !historyError && !list.length && (
         <Empty
           icon="phone"
@@ -1946,6 +1928,7 @@ function CallHistoryActions({
     <>
       {capabilities.audio && (
         <IconButton
+          plain
           icon="phone"
           label={`Audio call ${personName}`}
           onPress={() => go(`/calls/outgoing/${personId}?type=audio`)}
@@ -1953,6 +1936,7 @@ function CallHistoryActions({
       )}
       {capabilities.video && (
         <IconButton
+          plain
           icon="video"
           label={`Video call ${personName}`}
           onPress={() => go(`/calls/outgoing/${personId}?type=video`)}
