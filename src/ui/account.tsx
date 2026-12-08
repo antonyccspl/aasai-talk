@@ -36,7 +36,7 @@ import DateTimePicker from "@react-native-community/datetimepicker";
 import { router, useLocalSearchParams } from "expo-router";
 import { createElement, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Linking, Platform, Pressable, TextInput, View } from "react-native";
-import { AuthButton, authColors, AuthField, AuthFrame, AuthText } from "./auth-design";
+import { AuthButton, AuthField, AuthFrame, AuthText, OtpBoxes } from "./auth-design";
 import {
     Avatar,
     Badge,
@@ -536,37 +536,7 @@ export function Auth({ mode }: { mode: string }) {
     <AuthFrame otp={mode === "otp"} phone={otpPhone}>
       {mode === "otp" ? (
         <>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Enter verification code"
-            onPress={() => otpInput.current?.focus()}
-            style={{
-              flexDirection: "row",
-              gap: 8,
-              justifyContent: "space-between",
-            }}
-          >
-            {[0, 1, 2, 3, 4, 5].map((index) => (
-              <View
-                key={index}
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  height: 48,
-                  borderRadius: 13,
-                  backgroundColor: authColors.background,
-                  borderWidth: 1.5,
-                  borderColor: index === code.length ? authColors.brand : authColors.line,
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <AuthText size={20} bold>
-                  {code[index] || "·"}
-                </AuthText>
-              </View>
-            ))}
-          </Pressable>
+          <OtpBoxes code={code} error={Boolean(error)} onPress={() => otpInput.current?.focus()} />
           <TextInput
             ref={otpInput}
             accessibilityLabel="Verification code"
@@ -580,11 +550,7 @@ export function Auth({ mode }: { mode: string }) {
             autoFocus
             style={{ position: "absolute", opacity: 0, width: 1, height: 1 }}
           />
-          {error && (
-            <AuthText size={12} color={authColors.brand}>
-              {error}
-            </AuthText>
-          )}
+          {error ? <Notice error>{error}</Notice> : null}
           <AuthButton
             title={busy ? "Verifying…" : "Verify OTP"}
             disabled={busy}
@@ -639,7 +605,7 @@ export function Auth({ mode }: { mode: string }) {
           />
           <AuthButton
             title="Change phone number"
-            variant="secondary"
+            variant="ghost"
             onPress={() => go("/auth/login")}
           />
         </>
@@ -684,7 +650,7 @@ export function Auth({ mode }: { mode: string }) {
                 .finally(() => setBusy(false));
             }}
           />
-          <AuthText size={12} color={authColors.muted}>
+          <AuthText size={12} color={c.muted}>
             A secure verification code will be sent to your number.
           </AuthText>
         </>
