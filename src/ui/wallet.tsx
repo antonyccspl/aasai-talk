@@ -12,6 +12,7 @@ import {
   LoadingCards,
   Notice,
   Row,
+  DiamondMark,
   Section,
   Setting,
   Shell,
@@ -27,7 +28,7 @@ import { fetchPhoneWalletActivity, PhoneWalletActivity } from "../data/wallet";
 import { createCashfreeOrder, getCashfreePaymentStatus } from "../data/cashfree";
 import { startCashfreeCheckout } from "../data/cashfree-checkout";
 import { colors as c, fonts, space } from "./theme";
-import { callCoinsPerMinute, callDiamondsPerMinute, callHeartsLabel, MESSAGE_COINS } from "@/data/pricing";
+import { callCoinsPerMinute, callDiamondsPerMinute, callHeartsLabel, COINS_PER_DIAMOND, MESSAGE_COINS } from "@/data/pricing";
 import { BrandGradient } from "./brand-gradient";
 
 type WalletTransaction = {
@@ -610,6 +611,10 @@ export function Wallet({
         size="lg"
         onPress={() => go("/wallet/recharge")}
       />
+      <Row style={{ gap: 5, justifyContent: "center", marginTop: -4 }}>
+        <DiamondMark size={11} color={c.mint} />
+        <T variant="caption" bold color={c.secondary}>{`1 heart = ${COINS_PER_DIAMOND} coins`}</T>
+      </Row>
       <T variant="caption" color={c.muted} style={{ textAlign: "center" }}>
         Secure checkout. Coins are added as soon as your payment is confirmed.
       </T>
