@@ -42,6 +42,7 @@ import {
   useLayout,
   haptic,
   presenceColor,
+  initialsOf,
   StatusPill,
 } from "./components";
 import { useLanguage } from "./language";
@@ -119,56 +120,40 @@ function HostMemberAction({
 function HostMaleMemberCard({
   member,
   callOptions,
-  imageHeight,
 }: {
   member: HostMaleMember;
   callOptions: { online: boolean; audio: boolean; video: boolean };
-  imageHeight: number;
 }) {
   const [failedPhoto, setFailedPhoto] = useState(false);
   const memberId = `phone_${member.phone.replace(/\D/g, "")}`;
-  const audioAffordable = member.availableCoins >= 20;
-  const videoAffordable = member.availableCoins >= 40;
-  const audioEnabled =
-    callOptions.online &&
-    callOptions.audio &&
-    member.availability === "Available" &&
-    audioAffordable;
-  const videoEnabled =
-    callOptions.online &&
-    callOptions.video &&
-    member.availability === "Available" &&
-    videoAffordable;
-  const availabilityLabel =
-    member.availability === "Available"
-      ? "Online"
-      : member.availability === "Busy"
-        ? "On a call"
-        : "Offline";
-  const availabilityColor =
-    member.availability === "Available"
-      ? c.success
-      : member.availability === "Busy"
-        ? c.warning
-        : c.offline;
+  const memberAvailable = member.availability === "Available";
+  const audioAffordable = member.availableCoins >= callCoinsPerMinute("audio");
+  const videoAffordable = member.availableCoins >= callCoinsPerMinute("video");
+  const audioEnabled = callOptions.online && callOptions.audio && memberAvailable && audioAffordable;
+  const videoEnabled = callOptions.online && callOptions.video && memberAvailable && videoAffordable;
+  const availabilityLabel = memberAvailable ? "Online" : member.availability === "Busy" ? "On a call" : "Offline";
+  const availabilityColor = memberAvailable ? c.success : member.availability === "Busy" ? c.warning : c.offline;
+  const callHint = !callOptions.online
+    ? "Go online to call"
+    : !memberAvailable
+      ? `${availabilityLabel} now`
+      : (callOptions.audio && !audioAffordable) || (callOptions.video && !videoAffordable)
+        ? "Low coin balance"
+        : "";
+  const meta = [member.city, member.languages.join(", ")].filter(Boolean).join(" · ") || "Member";
 
   return (
     <View
       style={{
-        borderRadius: 20,
+        flex: 1,
+        borderRadius: 18,
         overflow: "hidden",
         backgroundColor: c.low,
         borderWidth: 1,
         borderColor: c.line,
       }}
     >
-      <View
-        style={{
-          height: imageHeight,
-          aspectRatio: imageHeight ? undefined : 1,
-          backgroundColor: c.high,
-        }}
-      >
+      <View style={{ width: "100%", aspectRatio: 1, backgroundColor: c.high }}>
         {member.photoUrl && !failedPhoto ? (
           <Image
             source={{ uri: member.photoUrl }}
@@ -178,54 +163,84 @@ function HostMaleMemberCard({
             onError={() => setFailedPhoto(true)}
           />
         ) : (
-          <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-            <T bold size={42} color={c.mint}>
-              {member.displayName.split(" ").map((part) => part[0]).join("").slice(0, 2)}
-            </T>
+          <View style={[StyleSheet.absoluteFill, { alignItems: "center", justifyContent: "center" }]}>
+            <View
+              style={{
+                width: 72,
+                height: 72,
+                borderRadius: 36,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: c.surface,
+              }}
+            >
+              <T bold size={28} color={c.mint}>{initialsOf(member.displayName)}</T>
+            </View>
           </View>
         )}
-      </View>
-      <View style={{ padding: 11, gap: 8 }}>
-        <Row style={{ justifyContent: "space-between", alignItems: "center", gap: 5 }}>
-          <Row style={{ gap: 5 }}>
-            <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: availabilityColor }} />
-            <T size={10} bold color={availabilityColor} numberOfLines={1}>
-              {availabilityLabel}
-            </T>
-          </Row>
-          <T size={10} bold color={c.mint} numberOfLines={1}>
-            {coins(member.availableCoins)}
-          </T>
-        </Row>
-        <View style={{ gap: 3 }}>
-          <T size={15} bold color={c.text} numberOfLines={1}>
-            {member.displayName}, {member.age}
-          </T>
-          <T size={10} color={c.secondary} numberOfLines={2}>
-            {[member.city, member.languages.join(" · ")].filter(Boolean).join(" · ") || "Member"}
-          </T>
+        <View
+          style={{
+            position: "absolute",
+            top: 8,
+            left: 8,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 5,
+            paddingHorizontal: 8,
+            paddingVertical: 4,
+            borderRadius: 99,
+            backgroundColor: c.scrim,
+          }}
+        >
+          <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: availabilityColor }} />
+          <T size={10.5} bold color="#fff" numberOfLines={1}>{availabilityLabel}</T>
         </View>
-        <T size={11} color={c.secondary} numberOfLines={2}>
+        <View
+          style={{
+            position: "absolute",
+            bottom: 8,
+            right: 8,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 4,
+            paddingHorizontal: 8,
+            paddingVertical: 4,
+            borderRadius: 99,
+            backgroundColor: c.scrim,
+          }}
+        >
+          <Icon name="database" size={11} color={c.coin} />
+          <T size={10.5} bold color="#fff" numberOfLines={1}>{coins(member.availableCoins)}</T>
+        </View>
+      </View>
+      <View style={{ flex: 1, padding: 11, gap: 6 }}>
+        <View style={{ gap: 2 }}>
+          <T size={15} bold color={c.text} numberOfLines={1}>
+            {member.displayName}{member.age ? `, ${member.age}` : ""}
+          </T>
+          <T size={11} color={c.secondary} numberOfLines={1}>{meta}</T>
+        </View>
+        <T size={11.5} color={c.secondary} numberOfLines={2} style={{ minHeight: 30, lineHeight: 15 }}>
           {member.bio || "Ready to meet and chat."}
         </T>
-        {member.interests.length ? (
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 5 }}>
-            {member.interests.slice(0, 3).map((interest) => (
-              <View
-                key={interest}
-                style={{
-                  borderRadius: 99,
-                  backgroundColor: c.high,
-                  paddingHorizontal: 7,
-                  paddingVertical: 4,
-                }}
-              >
-                <T size={9} color={c.secondary} numberOfLines={1}>{interest}</T>
-              </View>
-            ))}
-          </View>
-        ) : null}
-        <Row style={{ justifyContent: "space-between", gap: 4, paddingTop: 2 }}>
+        <View style={{ flexDirection: "row", gap: 5, height: 20, overflow: "hidden" }}>
+          {member.interests.slice(0, 3).map((interest) => (
+            <View
+              key={interest}
+              style={{
+                flexShrink: 1,
+                borderRadius: 99,
+                backgroundColor: c.high,
+                paddingHorizontal: 7,
+                justifyContent: "center",
+              }}
+            >
+              <T size={9.5} color={c.secondary} numberOfLines={1}>{interest}</T>
+            </View>
+          ))}
+        </View>
+        <View style={{ flex: 1 }} />
+        <Row style={{ gap: 6 }}>
           <HostMemberAction
             icon="message-circle"
             label={`Message ${member.displayName}`}
@@ -253,13 +268,9 @@ function HostMaleMemberCard({
             />
           ) : null}
         </Row>
-        {member.availability === "Available" &&
-        ((callOptions.audio && !audioAffordable) ||
-          (callOptions.video && !videoAffordable)) ? (
-          <T size={9} color={c.warning} numberOfLines={2}>
-            Calls need 20 audio · 40 video coins
-          </T>
-        ) : null}
+        <T size={10} color={callOptions.online ? c.warning : c.muted} numberOfLines={1} style={{ height: 14, textAlign: "center" }}>
+          {callHint}
+        </T>
       </View>
     </View>
   );
@@ -542,7 +553,15 @@ export function HostExplore() {
   }
 
   return (
-    <Shell tab="Explore" wide refreshing={refreshing} onRefresh={refresh}>
+    <Shell
+      tab="Explore"
+      wide
+      refreshing={refreshing}
+      onRefresh={refresh}
+      onHostAvailabilityChange={(online) =>
+        setCallOptions((current) => (current.online === online ? current : { ...current, online }))
+      }
+    >
       <Row style={{ justifyContent: "space-between", alignItems: "center", paddingHorizontal: 2 }}>
         <View style={{ gap: 1 }}>
           <T size={21} bold>Discover</T>
@@ -565,8 +584,8 @@ export function HostExplore() {
       </Row>
       {!callOptions.online ? (
         <Notice tone="warning" title="You are offline">
-          Go online from the Dashboard before starting calls. You can still
-          message members here.
+          Turn on the Online switch at the top of the screen to call members.
+          You can still send messages while offline.
         </Notice>
       ) : null}
       {error ? <Notice error>{error}</Notice> : null}
@@ -579,7 +598,6 @@ export function HostExplore() {
               key={member.phone}
               member={member}
               callOptions={callOptions}
-              imageHeight={0}
             />
           ))}
         </Grid>

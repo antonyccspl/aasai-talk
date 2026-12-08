@@ -1234,6 +1234,7 @@ export function Shell({
   stickyContentHeader,
   wide = false,
   aside,
+  onHostAvailabilityChange,
 }: {
   title?: string;
   tab?: string;
@@ -1255,6 +1256,8 @@ export function Shell({
   wide?: boolean;
   /** Secondary column shown beside the content on desktop (e.g. a list). */
   aside?: React.ReactNode;
+  /** Called whenever the host's Online switch in the header changes or reloads. */
+  onHostAvailabilityChange?: (online: boolean) => void;
 }) {
   const d = useDemo();
   const auth = useAuth();
@@ -1304,6 +1307,11 @@ export function Shell({
     const interval = setInterval(() => void refreshHostAvailability(), 10000);
     return () => clearInterval(interval);
   }, [refreshHostAvailability, showHostAvailability]);
+  const availabilityListenerRef = useRef(onHostAvailabilityChange);
+  availabilityListenerRef.current = onHostAvailabilityChange;
+  useEffect(() => {
+    if (hostAvailability !== null) availabilityListenerRef.current?.(hostAvailability);
+  }, [hostAvailability]);
   const toggleHostAvailability = async () => {
     if (hostAvailability === null) {
       await refreshHostAvailability();
