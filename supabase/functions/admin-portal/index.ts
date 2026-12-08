@@ -1306,7 +1306,7 @@ Deno.serve(async (request) => {
       requirePage(pages, "Account deletions");
       const { data: requests, error: requestError } = await admin
         .from("phone_account_deletion_requests")
-        .select("phone,reason,details,status,requested_at,scheduled_for,reviewed_at,reviewed_by,review_note")
+        .select("phone,original_phone,reason,details,status,requested_at,scheduled_for,reviewed_at,reviewed_by,review_note")
         .order("requested_at", { ascending: false })
         .limit(200);
       if (requestError) throw requestError;
@@ -1388,9 +1388,12 @@ Deno.serve(async (request) => {
       );
       if (deleteError) throw deleteError;
       const folder = typeof result?.storage_folder === "string" ? result.storage_folder : "";
+      const archivePhone = typeof result?.archive_phone === "string" ? result.archive_phone : phone;
+      const cutoff = Date.parse(typeof result?.cutoff === "string" ? result.cutoff : "") || Date.now();
       const authUserIds = Array.isArray(result?.auth_user_ids) ? result.auth_user_ids as string[] : [];
 
       // 2. Remove the member's files (folders are named after the phone digits).
+      //    Files uploaded after the deletion belong to a new sign-up and are kept.
       const problems: string[] = [];
       let filesRemoved = 0;
       if (/^91\d{10}$/.test(folder)) {
@@ -1400,7 +1403,9 @@ Deno.serve(async (request) => {
             problems.push(`${bucket}: ${listError.message}`);
             continue;
           }
-          const paths = (files || []).filter((file) => file.name).map((file) => `${folder}/${file.name}`);
+          const paths = (files || [])
+            .filter((file) => file.name && (!file.created_at || Date.parse(file.created_at) <= cutoff))
+            .map((file) => `${folder}/${file.name}`);
           if (!paths.length) continue;
           const { error: removeError } = await admin.storage.from(bucket).remove(paths);
           if (removeError) problems.push(`${bucket}: ${removeError.message}`);
@@ -1426,9 +1431,9 @@ Deno.serve(async (request) => {
           status: "completed",
           reviewed_at: completedAt,
           reviewed_by: user.id,
-          review_note: "Account deleted.",
+          review_note: "Account deleted. The number can sign up again as a new account.",
         })
-        .eq("phone", phone);
+        .eq("phone", archivePhone);
       if (updateError) throw updateError;
       const { error: auditError } = await admin.from("admin_audit_logs").insert({
         admin_user_id: user.id,
@@ -1438,6 +1443,7 @@ Deno.serve(async (request) => {
         before_state: before,
         after_state: {
           status: "completed",
+          archived_as: archivePhone,
           files_removed: filesRemoved,
           logins_removed: authUserIds.length,
           messages_deleted: result?.messages_deleted ?? 0,
