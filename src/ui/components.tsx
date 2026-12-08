@@ -500,8 +500,10 @@ export function Avatar({
 }
 export const initialsOf = (name: string) =>
   name
-    .split(" ")
-    .map((part) => part[0])
+    .replace(/[^\p{L}\p{N}\s]/gu, "")
+    .trim()
+    .split(/\s+/)
+    .map((part) => part[0] ?? "")
     .join("")
     .slice(0, 2)
     .toUpperCase();

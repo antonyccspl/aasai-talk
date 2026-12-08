@@ -1,6 +1,7 @@
 import { prepareCallAudio } from "@/data/call-sounds";
 import { useAuth } from "@/data/auth";
 import {
+    fetchHostCallAvailability,
     fetchHostPresenceSettings,
     setHostCallAvailability,
     setHostCallPreference,
@@ -1082,8 +1083,29 @@ export function ProfileEdit({ onboarding }: { onboarding?: boolean }) {
 }
 export function Profile() {
   const d = useDemo();
+  const auth = useAuth();
   const approvedHost = d.hostStatus === "approved";
   const inCall = d.active?.status === "Connected" || d.active?.status === "Ringing";
+  // The host Online switch (accepting calls), not app presence.
+  const [acceptingCalls, setAcceptingCalls] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!approvedHost || !auth.demoPhone) return;
+    let active = true;
+    const load = async () => {
+      try {
+        const online = await fetchHostCallAvailability(await auth.getIdentityToken());
+        if (active) setAcceptingCalls(online);
+      } catch (error) {
+        console.warn("Unable to load call availability:", error);
+      }
+    };
+    void load();
+    const interval = setInterval(() => void load(), 10000);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
+  }, [approvedHost, auth.demoPhone, auth.getIdentityToken]);
   return (
     <Shell title="My profile">
       <View style={{ alignItems: "center", gap: 6, paddingVertical: space.md }}>
@@ -1092,11 +1114,13 @@ export function Profile() {
           {d.profile.name}
         </T>
         <T variant="callout" color={c.muted}>@{d.profile.username}</T>
-        {approvedHost && (
-          <Badge
-            text={inCall ? "Busy on another call" : "Online"}
-            warning={inCall}
-          />
+        {approvedHost && acceptingCalls !== null && (
+          <View>
+            <Badge
+              text={inCall ? "Busy on another call" : acceptingCalls ? "Online" : "Offline"}
+              tone={inCall ? "warning" : acceptingCalls ? "success" : "info"}
+            />
+          </View>
         )}
         <Button
           title="Edit profile"
@@ -1120,8 +1144,8 @@ export function Profile() {
       <SettingsGroup title="Activity">
         {approvedHost ? (
           <Setting
-            title="Presence status"
-            detail="Automatic from app activity and calls"
+            title="Call availability"
+            detail={acceptingCalls === null ? "Choose audio and video calls" : acceptingCalls ? "Online · receiving calls" : "Offline · not receiving calls"}
             icon="radio"
             onPress={() => go("/profile/availability")}
           />

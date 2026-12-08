@@ -46,6 +46,7 @@ import {
     Wave,
   SettingsGroup,
   BottomSheet,
+  useLayout,
 } from "./components";
 import { coins, duration, people, personFor, talkTime, useDemo } from "./store";
 import { colors as c, feedback, space } from "./theme";
@@ -1746,6 +1747,8 @@ export function CallsList() {
   const d = useDemo();
   const { translate } = useLanguage();
   const isHost = d.hostStatus === "approved";
+  // On desktop the header already shows the page name.
+  const { isDesktop } = useLayout();
   const [filter, setFilter] = useState("All");
   const [menuCall, setMenuCall] = useState<string | null>(null);
   const [history, setHistory] = useState<Awaited<ReturnType<typeof fetchPhoneCallHistory>>>([]);
@@ -1811,7 +1814,7 @@ export function CallsList() {
   return (
     <Shell tab="Calls" refreshing={refreshing} onRefresh={refresh}>
       <View style={{ gap: 2 }}>
-        <T variant="title">Calls</T>
+        {isDesktop ? null : <T variant="title">Calls</T>}
         <T variant="callout" color={c.secondary}>A little history. A reason to reconnect.</T>
       </View>
       <Chips
