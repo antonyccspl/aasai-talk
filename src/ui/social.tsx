@@ -367,7 +367,7 @@ function HostDashboardHome() {
       {dashboard?.recent_calls.length ? (
         <SettingsGroup>
           {dashboard.recent_calls.map((call) => {
-            const contactName = call.caller_username ? `@${call.caller_username}` : "Caller";
+            const contactName = call.caller_display_name || (call.caller_username ? `@${call.caller_username}` : "Caller");
             const label = call.status === "ended" ? `${call.call_type === "video" ? "Video" : "Audio"} call completed` : call.status === "missed" ? `Missed ${call.call_type} call` : "Call declined";
             return (
               <Setting
@@ -1188,7 +1188,7 @@ function ConversationList({ selectedId, padded = false }: { selectedId?: string;
       person: people.find((item) => item.id === `phone_${conversation.otherPhone.replace("+", "")}`) ?? {
         id: `phone_${conversation.otherPhone.replace("+", "")}`,
         name: d.hostStatus === "approved"
-          ? conversation.username ? `@${conversation.username}` : "Caller"
+          ? conversation.displayName || (conversation.username ? `@${conversation.username}` : "Caller")
           : conversation.isHost
             ? conversation.displayName || "Host"
             : conversation.username ? `@${conversation.username}` : "Conversation",
@@ -1200,7 +1200,7 @@ function ConversationList({ selectedId, padded = false }: { selectedId?: string;
         bio: "",
         status: "Available" as const,
         color: c.mint,
-        ...(d.hostStatus === "approved" ? {} : conversation.avatarUrl ? { photo: conversation.avatarUrl } : {}),
+        ...(conversation.avatarUrl ? { photo: conversation.avatarUrl } : {}),
       },
     }))
     .filter((item) => item.person.name.toLowerCase().includes(query.toLowerCase()));
@@ -1297,13 +1297,9 @@ export function Chat({ id }: { id: string }) {
     : "";
   const callCapabilities = usePhoneHostCallCapabilities(hostPhone);
   const isApprovedHost = d.hostStatus === "approved";
-  const [hostCallerUsername, setHostCallerUsername] = useState("");
+  const [hostCaller, setHostCaller] = useState<{ name: string; photo?: string }>({ name: "" });
   const chatPerson = isApprovedHost
-    ? {
-        ...p,
-        name: hostCallerUsername ? `@${hostCallerUsername}` : "Caller",
-        photo: undefined,
-      }
+    ? { ...p, name: hostCaller.name || "Caller", photo: hostCaller.photo }
     : p;
   const [liveMessages, setLiveMessages] = useState<PhoneMessage[]>([]);
   const [messagesLoading, setMessagesLoading] = useState(true);
@@ -1313,16 +1309,18 @@ export function Chat({ id }: { id: string }) {
   const otherPhone = id.startsWith("phone_") ? `+${id.slice("phone_".length)}` : "";
   useEffect(() => {
     if (!isApprovedHost || !auth.demoPhone || !otherPhone) {
-      setHostCallerUsername("");
+      setHostCaller({ name: "" });
       return;
     }
     let active = true;
     void fetchPhoneConversations(auth.demoPhone)
       .then((rows) => {
-        if (active)
-          setHostCallerUsername(
-            rows.find((row) => row.other_phone === otherPhone)?.other_username || "",
-          );
+        if (!active) return;
+        const row = rows.find((item) => item.other_phone === otherPhone);
+        setHostCaller({
+          name: row?.other_display_name?.trim() || (row?.other_username ? `@${row.other_username}` : ""),
+          photo: row?.other_avatar_url || undefined,
+        });
       })
       .catch((error) => console.warn("Unable to load caller username:", error));
     return () => { active = false; };
@@ -1410,7 +1408,7 @@ export function Chat({ id }: { id: string }) {
           <View style={{ flex: 1, minWidth: 0 }}>
             {isApprovedHost ? (
               <T bold size={16} numberOfLines={1}>
-                {hostCallerUsername ? `@${hostCallerUsername}` : "Caller"}
+                {chatPerson.name}
               </T>
             ) : (
               <Pressable onPress={() => go(`/user/${id}`)}>

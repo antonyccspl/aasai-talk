@@ -1829,7 +1829,7 @@ export function CallsList() {
             const person = directoryPerson ?? {
               id: personId,
               name: isHost
-                ? call.counterpart_username ? `@${call.counterpart_username}` : "Caller"
+                ? call.counterpart_display_name || (call.counterpart_username ? `@${call.counterpart_username}` : "Caller")
                 : call.counterpart_display_name || "Conversation",
               age: 0,
               gender: "",
@@ -2007,9 +2007,8 @@ export function CallDetail({
   const displayStatus = summary?.status ?? status ?? call.status;
   const noOneAvailable = status === "No one available";
   const counterpartName = hostViewer
-    ? summary?.counterpart_username
-      ? `@${summary.counterpart_username}`
-      : "Caller"
+    ? summary?.counterpart_display_name ||
+      (summary?.counterpart_username ? `@${summary.counterpart_username}` : "Caller")
     : summary?.counterpart_is_host
       ? summary.counterpart_display_name || p.name
       : p.name;

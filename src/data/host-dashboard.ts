@@ -13,6 +13,8 @@ export type HostDashboard = {
   recent_calls: {
     id: string;
     caller_username?: string;
+    caller_display_name?: string | null;
+    caller_avatar_url?: string | null;
     call_type: "audio" | "video";
     status: "ended" | "missed" | "rejected";
     duration_seconds: number;
