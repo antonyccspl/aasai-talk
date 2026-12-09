@@ -1,4 +1,5 @@
 import { supabase } from "./supabase";
+import { appIsVisible } from "./call-sessions";
 
 export type PhoneMessage = {
   id: string;
@@ -175,6 +176,9 @@ export function subscribeToAllPhoneMessages(
   let initialized = false;
   const seen = new Set<string>();
   const poll = async () => {
+    // Not while the app is in the background: push alerts cover new
+    // messages there, and this check runs again when the app is opened.
+    if (initialized && !appIsVisible()) return;
     try {
       const notifications = await fetchPhoneMessageNotifications(phone);
       if (!active) return;
@@ -193,7 +197,7 @@ export function subscribeToAllPhoneMessages(
     }
   };
   void poll();
-  const timer = setInterval(() => void poll(), 3000);
+  const timer = setInterval(() => void poll(), 5000);
   return () => {
     active = false;
     clearInterval(timer);

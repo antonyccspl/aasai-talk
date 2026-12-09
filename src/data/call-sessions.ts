@@ -1,11 +1,15 @@
 import { AppState, Platform } from "react-native";
 import { supabase, withSupabaseRequestTimeout } from "./supabase";
 
-const INCOMING_CALL_POLL_VISIBLE_MS = 1500;
-const INCOMING_CALL_POLL_BACKGROUND_MS = 4000;
+// Polling sets the server load when many people are online. Push alerts
+// still ring at once; these checks are the backup and keep screens in sync.
+const INCOMING_CALL_POLL_VISIBLE_MS = 2500;
+const INCOMING_CALL_POLL_BACKGROUND_MS = 8000;
 const CALL_STATE_POLL_MS = 1000;
+/** A live call changes rarely, so it is checked less often than ringing. */
+const CONNECTED_CALL_STATE_POLL_MS = 3000;
 
-function appIsVisible() {
+export function appIsVisible() {
   if (Platform.OS === "web")
     return typeof document === "undefined" || document.visibilityState === "visible";
   return AppState.currentState === "active";
@@ -566,6 +570,7 @@ export function subscribeToPhoneCall(
 type CallStateWatcher = {
   listeners: Map<(state: PhoneCallState) => void, string>;
   lastState: PhoneCallState | null;
+  lastPolledAt: number;
   polling: boolean;
   timer: ReturnType<typeof setInterval>;
 };
@@ -590,7 +595,13 @@ function deliverCallState(
 async function pollCallState(watcherKey: string, sessionId: string, phone: string) {
   const watcher = callStateWatchers.get(watcherKey);
   if (!watcher || watcher.polling) return;
+  if (
+    watcher.lastState?.status === "connected" &&
+    Date.now() - watcher.lastPolledAt < CONNECTED_CALL_STATE_POLL_MS
+  )
+    return;
   watcher.polling = true;
+  watcher.lastPolledAt = Date.now();
   try {
     const state = await fetchPhoneCallState(sessionId, phone);
     if (callStateWatchers.get(watcherKey) !== watcher) return;
@@ -621,6 +632,7 @@ export function subscribeToPhoneCallState(
     const created: CallStateWatcher = {
       listeners: new Map(),
       lastState: null,
+      lastPolledAt: 0,
       polling: false,
       timer: setInterval(
         () => void pollCallState(watcherKey, sessionId, phone),

@@ -92,6 +92,58 @@ export async function liveCalls(admin: SupabaseClient) {
   };
 }
 
+// Crashes, screen errors and failed call alerts in the last 24 hours, plus
+// how calls ended, so the team can spot trouble during busy hours.
+function eventSummary(kind: string, detail: Record<string, unknown>) {
+  if (kind === "push_failure") {
+    const parts = [detail.code, detail.error, detail.reason].filter((part) => typeof part === "string" && part);
+    return (parts.join(" · ") || "Call alert could not be delivered").slice(0, 240);
+  }
+  const report = typeof detail.report === "string" ? detail.report : "";
+  const line = report.split(/\r?\n/).map((part) => part.trim())
+    .find((part) => /(exception|error|caused by)/i.test(part)) || report.split(/\r?\n/)[0] || "";
+  return line.slice(0, 240) || "No details";
+}
+
+export async function appHealth(admin: SupabaseClient) {
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const [recent, counts, calls] = await Promise.all([
+    admin.from("app_diagnostic_events").select("id,kind,phone,platform,app_version,build,detail,created_at")
+      .gte("created_at", since).order("created_at", { ascending: false }).limit(50),
+    readAll((a, b) => admin.from("app_diagnostic_events").select("kind").gte("created_at", since).order("created_at").range(a, b)),
+    readAll((a, b) => admin.from("call_sessions").select("status,connected_at").gte("created_at", since).order("created_at").range(a, b)),
+  ]);
+  if (recent.error) throw recent.error;
+  const rows = recent.data || [];
+  const phones = [...new Set(rows.map((row) => row.phone).filter(Boolean))];
+  const { data: profiles, error: profileError } = phones.length
+    ? await admin.from("phone_profiles").select("phone,display_name").in("phone", phones)
+    : { data: [], error: null };
+  if (profileError) throw profileError;
+  const names = new Map((profiles || []).map((profile) => [profile.phone, profile.display_name]));
+  const tally = (list: Row[], key: string) => list.reduce<Record<string, number>>((total, row) => {
+    const value = String(row[key] ?? "unknown");
+    total[value] = (total[value] || 0) + 1;
+    return total;
+  }, {});
+  return {
+    events: tally(counts, "kind"),
+    calls: { ...tally(calls, "status"), answered: calls.filter((row) => row.connected_at).length, total: calls.length },
+    items: rows.map((row) => ({
+      id: row.id,
+      kind: row.kind,
+      phone: row.phone,
+      name: row.phone ? names.get(row.phone) || null : null,
+      platform: row.platform,
+      app_version: row.app_version,
+      build: row.build,
+      summary: eventSummary(String(row.kind), (row.detail || {}) as Record<string, unknown>),
+      created_at: row.created_at,
+    })),
+    checked_at: new Date().toISOString(),
+  };
+}
+
 export function validPhone(value: unknown) {
   return typeof value === "string" && /^\+\d{8,15}$/.test(value.trim()) ? value.trim() : "";
 }

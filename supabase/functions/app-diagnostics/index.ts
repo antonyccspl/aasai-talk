@@ -30,13 +30,29 @@ Deno.serve(async (request) => {
       auth: { autoRefreshToken: false, persistSession: false },
     });
     const body = await request.json().catch(() => ({}));
-    if (body.action !== "crash_report")
+    // crash_report: Android saved it when the app closed unexpectedly.
+    // screen_error: a screen failed and showed "Try again" (app stayed open).
+    const kind = body.action === "crash_report"
+      ? "crash"
+      : body.action === "screen_error"
+        ? "screen_error"
+        : "";
+    if (!kind)
       return Response.json({ error: "Unsupported diagnostics action." }, { status: 400, headers: corsHeaders });
-    const report = text(body.report, 60000);
+    const report = text(body.report, kind === "crash" ? 60000 : 20000);
     if (!report)
       return Response.json({ error: "The crash report is empty." }, { status: 400, headers: corsHeaders });
+    // A screen that fails in a loop must not flood the database.
+    const { count, error: countError } = await admin
+      .from("app_diagnostic_events")
+      .select("id", { count: "exact", head: true })
+      .eq("phone", identity.phone)
+      .gte("created_at", new Date(Date.now() - 3600_000).toISOString());
+    if (countError) throw countError;
+    if ((count ?? 0) >= 30)
+      return Response.json({ ok: true, skipped: true }, { headers: corsHeaders });
     const { error } = await admin.from("app_diagnostic_events").insert({
-      kind: "crash",
+      kind,
       phone: identity.phone,
       platform: text(body.platform, 20),
       app_version: text(body.app_version, 40),

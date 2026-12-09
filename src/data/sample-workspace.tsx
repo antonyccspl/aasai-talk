@@ -292,6 +292,11 @@ export function SampleWorkspaceProvider({ children }: { children: React.ReactNod
     setWorkspace((current) => {
       if (!current) return current;
       const value = typeof update === 'function' ? update(current.state[key]) : update;
+      // Refreshes write the same lists and balance again every few seconds.
+      // Saving unchanged data made this the busiest server call (one upload
+      // per refresh per phone), so only real changes are saved.
+      if (value === current.state[key] || canonical(value) === canonical(current.state[key]))
+        return current;
       const state = { ...current.state, [key]: value };
       pending.current = state;
       return { ...current, state };

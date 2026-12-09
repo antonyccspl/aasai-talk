@@ -1,6 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { fileSuffix, fileTypeFromSuffix, hasValidFileSignature } from "../_shared/file-validation.ts";
-import { auditLogs, dashboardTrends, liveCalls, memberActivity, validPhone } from "./insights.ts";
+import { appHealth, auditLogs, dashboardTrends, liveCalls, memberActivity, validPhone } from "./insights.ts";
 
 const headers = {
   "Access-Control-Allow-Origin": "*",
@@ -1704,6 +1704,10 @@ Deno.serve(async (request) => {
     if (action === "dashboard_trends") {
       requirePage(pages, "Overview");
       return reply(await dashboardTrends(admin, body));
+    }
+    if (action === "app_health") {
+      requirePage(pages, "Overview");
+      return reply(await appHealth(admin));
     }
     if (action === "live_calls") {
       requirePage(pages, "Overview");

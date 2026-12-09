@@ -4,7 +4,7 @@ import {
   requestCallMediaPermissionsOnce,
   subscribeToAndroidCallActions,
 } from "@/data/android-incoming-calls";
-import { uploadLastCrashReport } from "@/data/crash-reports";
+import { reportScreenError, uploadLastCrashReport } from "@/data/crash-reports";
 import { AuthProvider, useAuth } from "@/data/auth";
 import {
   chargePhoneCallMinute,
@@ -34,7 +34,7 @@ import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Figtree_400Regular, Figtree_600SemiBold, Figtree_700Bold, Figtree_800ExtraBold, useFonts } from "@expo-google-fonts/figtree";
 import type { NotificationResponse } from "expo-notifications";
-import { router, Stack, usePathname } from "expo-router";
+import { router, Stack, usePathname, type ErrorBoundaryProps } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Animated, AppState, Platform, Pressable, Text, View } from "react-native";
@@ -711,6 +711,43 @@ function AppNavigator() {
         }}
       />
       <IncomingMessageBanner />
+    </View>
+  );
+}
+
+/**
+ * Safety net for every screen: if a screen hits an unexpected error, show a
+ * friendly "Try again" instead of closing the app, and report the error to
+ * the admin portal (App health) so it can be fixed.
+ */
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  useEffect(() => {
+    console.error("Screen error:", error);
+    void reportScreenError(error, "app");
+  }, [error]);
+  return (
+    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 14, padding: 28, backgroundColor: colors.background }}>
+      <View style={{ width: 64, height: 64, borderRadius: 22, overflow: "hidden", alignItems: "center", justifyContent: "center" }}>
+        <GradientFill spec={gradients.brand} />
+        <Feather name="refresh-cw" size={28} color="#ffffff" />
+      </View>
+      <Text style={{ color: colors.text, fontSize: 20, fontFamily: fonts.bold, textAlign: "center" }}>
+        Something went wrong
+      </Text>
+      <Text style={{ color: colors.secondary, fontSize: 14, fontFamily: fonts.regular, textAlign: "center", maxWidth: 320, lineHeight: 20 }}>
+        This screen had a problem. Your account and coins are safe. Tap Try again to continue.
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => void retry()}
+        style={{ marginTop: 6, minWidth: 180, paddingHorizontal: 24, paddingVertical: 14, borderRadius: 16, overflow: "hidden", alignItems: "center" }}
+      >
+        <GradientFill spec={gradients.brand} />
+        <Text style={{ color: "#ffffff", fontFamily: fonts.bold, fontSize: 16 }}>Try again</Text>
+      </Pressable>
+      <Pressable accessibilityRole="button" onPress={() => router.replace("/explore" as never)} style={{ padding: 10 }}>
+        <Text style={{ color: colors.mint, fontFamily: fonts.medium, fontSize: 14 }}>Go to home</Text>
+      </Pressable>
     </View>
   );
 }

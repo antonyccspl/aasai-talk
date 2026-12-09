@@ -1,5 +1,6 @@
 import { useAuth } from "@/data/auth";
 import { fetchPhoneConversations, fetchPhoneMessages, markPhoneConversationRead, sendPhoneMessage, subscribeToAllPhoneMessages, subscribeToPhoneMessages, type PhoneMessage } from "@/data/chat";
+import { appIsVisible } from "@/data/call-sessions";
 import { callCoinsPerMinute, callDiamondsPerMinute, callHeartsLabel, MESSAGE_COINS } from "@/data/pricing";
 import { fetchPhoneHostDashboard, type HostDashboard } from "@/data/host-dashboard";
 import {
@@ -635,8 +636,8 @@ export function Discovery({ mode = "explore" }: { mode?: string }) {
       return;
     let mounted = true;
     let loading = false;
-    const refreshDirectoryPresence = async () => {
-      if (!mounted || loading) return;
+    const refreshDirectoryPresence = async (force = false) => {
+      if (!mounted || loading || (!force && !appIsVisible())) return;
       loading = true;
       try {
         // This updates every visible status (available, busy, and offline),
@@ -666,8 +667,8 @@ export function Discovery({ mode = "explore" }: { mode?: string }) {
         if (mounted) setDirectoryLoading(false);
       }
     };
-    void refreshDirectoryPresence();
-    const interval = setInterval(() => void refreshDirectoryPresence(), 5000);
+    void refreshDirectoryPresence(true);
+    const interval = setInterval(() => void refreshDirectoryPresence(), 10000);
     return () => {
       mounted = false;
       clearInterval(interval);
