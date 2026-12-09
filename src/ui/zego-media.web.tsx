@@ -104,7 +104,7 @@ export function ZegoMedia({
           track.enabled = true;
         });
         element.srcObject = stream;
-        element.muted = !controlsRef.current.speaker;
+        element.muted = false;
         element.volume = 1;
         try {
           await element.play();
@@ -214,7 +214,9 @@ export function ZegoMedia({
         callbacksRef.current.onStatus?.("Joining call…");
         // This SDK method returns void. Publishing failure is reported through
         // publisherStateUpdate, not a return value.
-        engine.startPublishingStream(localStreamId, localStream);
+        // H.264 is the video format the Android/iPhone app plays; never let
+        // the browser fall back to another one.
+        engine.startPublishingStream(localStreamId, localStream, { videoCodec: "H264" });
         publishing = true;
         reportStatus();
       } catch (error) {
@@ -271,36 +273,51 @@ export function ZegoMedia({
     });
   }, [camera]);
 
+  // Switching cameras: phone browsers ignore a facingMode change on the
+  // running track, and most cannot open a second camera while one is in use.
+  // So stop the current camera, open the other one and swap it into the
+  // published stream, which the other side (app or browser) keeps playing.
+  const appliedFrontRef = useRef(front);
   useEffect(() => {
-    const track = localStreamRef.current?.getVideoTracks()[0];
-    if (!track) return;
-    void track
-      .applyConstraints({
-        facingMode: { exact: front ? "user" : "environment" },
-      })
-      .catch((error) => {
-        console.warn("[RTC] unable to switch browser camera", error);
-        callbacksRef.current.onCameraSwitchError?.(front, error);
+    const engine = engineRef.current;
+    const localStream = localStreamRef.current;
+    const oldTrack = localStream?.getVideoTracks()[0];
+    if (!engine || !localStream || !oldTrack || appliedFrontRef.current === front) return;
+    appliedFrontRef.current = front;
+    void (async () => {
+      oldTrack.stop();
+      const media = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: front ? "user" : "environment" },
       });
+      const newTrack = media.getVideoTracks()[0];
+      if (!newTrack) throw new Error("No camera found.");
+      newTrack.enabled = controlsRef.current.camera;
+      await engine.replaceTrack(localStream, newTrack);
+      if (!localStream.getVideoTracks().includes(newTrack)) {
+        localStream.getVideoTracks().forEach((track) => localStream.removeTrack(track));
+        localStream.addTrack(newTrack);
+      }
+      if (localVideoRef.current) {
+        localVideoRef.current.srcObject = localStream;
+        await localVideoRef.current.play().catch(() => undefined);
+      }
+    })().catch((error) => {
+      console.warn("[RTC] unable to switch browser camera", error);
+      appliedFrontRef.current = !front;
+      callbacksRef.current.onCameraSwitchError?.(front, error);
+    });
   }, [front]);
 
-  // Browsers deliberately restrict changing output hardware from a web page.
-  // Trying to choose a speaker/earpiece here produced a misleading error on
-  // otherwise healthy calls. The selected browser/OS output is used instead.
-  // On web, this control still has a real, predictable effect: it enables or
-  // mutes the remote participant's audio. Native keeps true speaker routing.
+  // Browsers cannot choose the loudspeaker or earpiece, so the app hides the
+  // Speaker button on the web and the other person's sound always plays.
   useEffect(() => {
     const element = video ? remoteVideoRef.current : remoteAudioRef.current;
     if (!remoteStream || !element) return;
-    element.muted = !speaker;
-    if (!speaker) {
-      setAudioPlaybackBlocked(false);
-      return;
-    }
+    element.muted = false;
     void element.play()
       .then(() => setAudioPlaybackBlocked(false))
       .catch(() => setAudioPlaybackBlocked(true));
-  }, [remoteStream, speaker, video]);
+  }, [remoteStream, video]);
 
   const enableRemoteAudio = async () => {
     const element = video ? remoteVideoRef.current : remoteAudioRef.current;

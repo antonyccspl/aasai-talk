@@ -210,6 +210,22 @@ function CallScreenContent({
   const [muted, setMuted] = useState(false);
   const [camera, setCamera] = useState(true);
   const [front, setFront] = useState(true);
+  // Browsers: only offer Flip when there is a second camera (phones). Laptops
+  // with one webcam would get an error. The app always has two cameras.
+  const [canFlipCamera, setCanFlipCamera] = useState(Platform.OS !== "web");
+  useEffect(() => {
+    if (Platform.OS !== "web" || !video || !navigator.mediaDevices?.enumerateDevices) return;
+    let active = true;
+    void navigator.mediaDevices.enumerateDevices()
+      .then((devices) => {
+        if (active)
+          setCanFlipCamera(devices.filter((device) => device.kind === "videoinput").length > 1);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [video]);
   const [route, setRoute] = useState(
     d.active?.speaker === undefined
       ? "Speaker"
@@ -1083,7 +1099,8 @@ function CallScreenContent({
               />
             ) : (
             <View style={{ gap: 10 }}>
-              <Button
+              {/* Browsers cannot switch between loudspeaker and earpiece. */}
+              {Platform.OS !== "web" && <Button
                 title={route === "Speaker" ? "Speaker on" : "Speaker off"}
                 icon={route === "Speaker" ? "volume-2" : "headphones"}
                 variant="secondary"
@@ -1094,7 +1111,7 @@ function CallScreenContent({
                     current ? { ...current, speaker: next } : current,
                   );
                 }}
-              />
+              />}
               {callError && !handoffMessage && !d.active && (
                 <Button
                   title="Try again"
@@ -1118,7 +1135,7 @@ function CallScreenContent({
           )
         ) : (
           <CallControls>
-            {video && (
+            {video && canFlipCamera && (
               <CallControl
                 label="Flip"
                 icon="refresh-cw"
@@ -1134,18 +1151,20 @@ function CallScreenContent({
               selected={muted}
               onPress={() => setMuted(!muted)}
             />
-            <CallControl
-              label="Speaker"
-              icon={route === "Speaker" ? "volume-2" : "headphones"}
-              selected={route === "Speaker"}
-              onPress={() => {
-                const next = route !== "Speaker";
-                setRoute(next ? "Speaker" : "Earpiece");
-                d.setActive((current) =>
-                  current ? { ...current, speaker: next } : current,
-                );
-              }}
-            />
+            {Platform.OS !== "web" && (
+              <CallControl
+                label="Speaker"
+                icon={route === "Speaker" ? "volume-2" : "headphones"}
+                selected={route === "Speaker"}
+                onPress={() => {
+                  const next = route !== "Speaker";
+                  setRoute(next ? "Speaker" : "Earpiece");
+                  d.setActive((current) =>
+                    current ? { ...current, speaker: next } : current,
+                  );
+                }}
+              />
+            )}
             {video ? (
               <CallControl
                 label={camera ? "Camera" : "Camera off"}
