@@ -231,6 +231,8 @@ function CallScreenContent({
     AppState.currentState === "active",
   );
   const [callError, setCallError] = useState("");
+  // Shown while an unanswered or unreachable call moves to the next Host.
+  const [handoffMessage, setHandoffMessage] = useState("");
   const [policyViolation, setPolicyViolation] = useState(false);
   const [hostUnavailable, setHostUnavailable] = useState<DirectoryStatus | null>(null);
   const [safetyVisible, setSafetyVisible] = useState(false);
@@ -787,6 +789,17 @@ function CallScreenContent({
         setCallError("Go online from the Dashboard before starting calls.");
         return;
       }
+      if (
+        !hostInitiated &&
+        /unreachable|could not reach|could not be delivered|host is offline|host is busy|already ended/i.test(detail)
+      ) {
+        // The Host's phone did not get the call alert (closed app, no device,
+        // or a provider failure). Waiting on them cannot succeed, so move the
+        // caller straight on to the next available Host.
+        setHandoffMessage(`${p.name.split(" ")[0]} can’t be reached right now. Finding another available Host…`);
+        void continueWithAnotherAvailablePerson();
+        return;
+      }
       if (/host is offline|host is busy|member is offline|member is already on a call/i.test(detail)) {
         const busy = /busy/i.test(detail);
         if (attemptedIds) {
@@ -896,6 +909,7 @@ function CallScreenContent({
       );
     } catch (error) {
       fallbackRef.current = false;
+      setHandoffMessage("");
       setCallError(
         error instanceof Error
           ? error.message
@@ -941,7 +955,10 @@ function CallScreenContent({
           const latest = await fetchPhoneCallState(activeId, callerPhone);
           if (latest.status === "missed") {
             if (hostInitiated) finishUnansweredHostCall();
-            else await fallbackHandlerRef.current();
+            else {
+              setHandoffMessage(`${p.name.split(" ")[0]} didn’t answer. Finding another available Host…`);
+              await fallbackHandlerRef.current();
+            }
           }
         } catch (error) {
           console.warn("Unable to continue the unanswered call:", error);
@@ -955,6 +972,7 @@ function CallScreenContent({
   }, [
     auth.demoPhone,
     finishUnansweredHostCall,
+    p.name,
     hostInitiated,
     mediaSessionId,
     outgoing,
@@ -978,7 +996,10 @@ function CallScreenContent({
         );
       } else if (status === "missed" && outgoing) {
         if (hostInitiated) finishUnansweredHostCall();
-        else void continueWithAnotherAvailablePerson();
+        else {
+          setHandoffMessage(`${p.name.split(" ")[0]} didn’t answer. Finding another available Host…`);
+          void continueWithAnotherAvailablePerson();
+        }
       } else if (status !== "ringing" && status !== "connected") {
         if (closedRef.current) return;
         closedRef.current = true;
@@ -1068,7 +1089,7 @@ function CallScreenContent({
                   );
                 }}
               />
-              {callError && !d.active && (
+              {callError && !handoffMessage && !d.active && (
                 <Button
                   title="Try again"
                   disabled={actionPending}
@@ -1560,7 +1581,9 @@ function CallScreenContent({
             {p.name}
           </T>
           <T size={13} color={c.mint} numberOfLines={1}>
-            {hostUnavailable
+            {handoffMessage
+              ? "Finding another Host…"
+              : hostUnavailable
               ? hostUnavailable === "Busy" ? "Busy on another call" : "Offline"
               : ringing
               ? `${video ? "Video" : "Audio"} call · ${outgoing && d.active?.status === "Ringing" ? `contacting ${hostInitiated ? "member" : "host"}` : state.toLowerCase()}`
@@ -1593,6 +1616,8 @@ function CallScreenContent({
             ? "This person is blocked. Unblock them from their profile before calling."
             : "You already have an ongoing call. Return to that call to end it first."}
         </Notice>
+      ) : !immersiveCall && handoffMessage ? (
+        <Notice tone="info" title="Connecting you to someone else">{handoffMessage}</Notice>
       ) : !immersiveCall && callError ? (
         <Notice error>{callError}</Notice>
       ) : null}
@@ -1968,7 +1993,7 @@ export function CallDetail({
         <Empty
           icon="users"
           title="No one is available right now"
-          message="Everyone is busy or away at the moment. Try again soon or send a message to someone you know."
+          message="We tried every available Host, but no one could take your call. No coins were used. Try again in a few minutes."
           action="Browse people"
           onPress={() => router.replace("/search" as never)}
         />

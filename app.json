@@ -87,7 +87,8 @@
       ],
       "@react-native-community/datetimepicker",
       "expo-secure-store",
-      "./plugins/with-callkeep-android"
+      "./plugins/with-callkeep-android",
+      "./plugins/with-pushy-android"
     ],
     "experiments": {
       "typedRoutes": true,

@@ -13,6 +13,8 @@ import { router, usePathname } from "expo-router";
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Animated,
+  Easing,
   Image,
   Keyboard,
   KeyboardAvoidingView,
@@ -775,25 +777,47 @@ export function Notice({
 }) {
   const kind = error ? "error" : tone ?? "info";
   const palette = feedback[kind];
+  // A short rise-and-fade so a new alert is noticed without being jarring.
+  const [enter] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    Animated.timing(enter, {
+      toValue: 1,
+      duration: 240,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: Platform.OS !== "web",
+    }).start();
+  }, [enter]);
   return (
-    <View
+    <Animated.View
       accessibilityRole={kind === "error" ? "alert" : undefined}
       accessibilityLiveRegion={kind === "error" ? "assertive" : "polite"}
-      style={{
-        flexDirection: "row", alignItems: "flex-start", gap: space.md,
-        backgroundColor: palette.background, borderColor: palette.border,
-        borderWidth: 1, borderRadius: radius.md, padding: 14, width: "100%",
-      }}
+      style={[
+        {
+          flexDirection: "row", alignItems: "flex-start", gap: space.md,
+          backgroundColor: c.low, borderColor: palette.border,
+          borderWidth: 1, borderRadius: radius.lg, width: "100%",
+          paddingVertical: 14, paddingLeft: 18, paddingRight: 16, overflow: "hidden",
+        },
+        elevation.sm,
+        {
+          opacity: enter,
+          transform: [{ translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [6, 0] }) }],
+        },
+      ]}
     >
+      {/* Colored edge carries the tone; the card itself stays clean and white. */}
+      <View accessible={false} style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 4, backgroundColor: palette.accent }} />
       <View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-        style={{ width: 30, height: 30, borderRadius: radius.sm, backgroundColor: palette.iconBackground, alignItems: "center", justifyContent: "center" }}>
-        <Icon name={palette.icon} size={16} color={palette.accent} />
+        style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: palette.iconBackground, alignItems: "center", justifyContent: "center" }}>
+        <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: palette.accent, alignItems: "center", justifyContent: "center" }}>
+          <Icon name={palette.icon} size={14} color="#ffffff" />
+        </View>
       </View>
-      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-        <T bold size={14} color={palette.accent}>{title ?? palette.label}</T>
-        <T size={13} color={palette.text} style={{ lineHeight: 19 }}>{children}</T>
+      <View style={{ flex: 1, minWidth: 0, gap: 3, paddingTop: 1 }}>
+        <T bold size={14.5} color={c.text}>{title ?? palette.label}</T>
+        <T size={13} color={c.secondary} style={{ lineHeight: 19 }}>{children}</T>
       </View>
-    </View>
+    </Animated.View>
   );
 }
 export function Empty({

@@ -152,7 +152,12 @@ async function sendPushyNotification(
   );
   const result = await response.json().catch(() => null);
   if (!response.ok || result?.success !== true) {
-    console.error("Pushy notification request failed with status:", response.status);
+    console.error(
+      "Pushy notification request failed:",
+      response.status,
+      typeof result?.code === "string" ? result.code : "",
+      typeof result?.error === "string" ? result.error : "",
+    );
     return false;
   }
   return true;
