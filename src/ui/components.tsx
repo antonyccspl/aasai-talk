@@ -250,7 +250,7 @@ export function Button({
           {
             minHeight: height,
             paddingHorizontal: size === "sm" ? 14 : 18,
-            borderRadius: size === "sm" ? radius.sm : radius.md,
+            borderRadius: size === "sm" ? 12 : 16,
             backgroundColor:
               variant === "primary"
                 ? c.mint
@@ -264,7 +264,7 @@ export function Button({
             opacity: disabled ? 0.45 : pressed ? 0.88 : 1,
             transform: [{ scale: pressed && !inactive ? 0.98 : 1 }],
           },
-          variant === "primary" && !disabled && elevation.sm,
+          variant === "primary" && !disabled && elevation.brand,
           filled && hovered && !inactive && ({ filter: "brightness(1.06)" } as ViewStyle),
           style,
         ];
@@ -378,9 +378,9 @@ export function Chip({
           s.chip,
           onPress && pointer,
           {
-            backgroundColor: selected ? c.text : onPress ? (hovered ? c.surface : c.low) : c.high,
-            borderWidth: onPress ? 1 : 0,
-            borderColor: selected ? c.text : c.line,
+            backgroundColor: selected ? c.mint : onPress ? (hovered ? c.surface : c.low) : c.high,
+            borderWidth: onPress && !selected ? 1 : 0,
+            borderColor: c.line,
             minHeight: onPress ? (compact ? 34 : 38) : 24,
             paddingHorizontal: onPress ? (compact ? 12 : 14) : 10,
             // Prevent a chip in a horizontal ScrollView from being stretched to
@@ -392,6 +392,7 @@ export function Chip({
         ];
       }}
     >
+      {selected && <BrandGradient />}
       <T
         size={onPress ? 13 : 12}
         mono={Boolean(selected)}
@@ -494,9 +495,12 @@ export function Avatar({
           onError={() => setFailed(true)}
         />
       ) : (
-        <T size={size * 0.34} bold color={c.mint}>
-          {initialsOf(avatarName) || "M"}
-        </T>
+        <>
+          <BrandGradient />
+          <T size={size * 0.34} bold color={c.ink}>
+            {initialsOf(avatarName) || "M"}
+          </T>
+        </>
       )}
     </View>
   );
@@ -794,28 +798,24 @@ export function Notice({
       style={[
         {
           flexDirection: "row", alignItems: "flex-start", gap: space.md,
-          backgroundColor: c.low, borderColor: palette.border,
-          borderWidth: 1, borderRadius: radius.lg, width: "100%",
-          paddingVertical: 14, paddingLeft: 18, paddingRight: 16, overflow: "hidden",
+          backgroundColor: palette.background, borderColor: palette.border,
+          borderWidth: 1, borderRadius: 18, width: "100%",
+          paddingVertical: 14, paddingHorizontal: 14, overflow: "hidden",
         },
-        elevation.sm,
         {
           opacity: enter,
           transform: [{ translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [6, 0] }) }],
         },
       ]}
     >
-      {/* Colored edge carries the tone; the card itself stays clean and white. */}
-      <View accessible={false} style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 4, backgroundColor: palette.accent }} />
+      {/* Tinted card in the alert's colour, with a solid icon tile. */}
       <View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-        style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: palette.iconBackground, alignItems: "center", justifyContent: "center" }}>
-        <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: palette.accent, alignItems: "center", justifyContent: "center" }}>
-          <Icon name={palette.icon} size={14} color="#ffffff" />
-        </View>
+        style={{ width: 36, height: 36, borderRadius: 12, backgroundColor: palette.accent, alignItems: "center", justifyContent: "center" }}>
+        <Icon name={palette.icon} size={18} color="#ffffff" />
       </View>
-      <View style={{ flex: 1, minWidth: 0, gap: 3, paddingTop: 1 }}>
+      <View style={{ flex: 1, minWidth: 0, gap: 2, paddingTop: 1 }}>
         <T bold size={14.5} color={c.text}>{title ?? palette.label}</T>
-        <T size={13} color={c.secondary} style={{ lineHeight: 19 }}>{children}</T>
+        <T size={13} color={palette.text} style={{ lineHeight: 19 }}>{children}</T>
       </View>
     </Animated.View>
   );
@@ -1180,7 +1180,7 @@ function Sidebar({ tabs, active }: { tabs: TabItem[]; active?: string }) {
           return [
             s.sideItem,
             pointer,
-            { backgroundColor: selected ? c.high : hovered ? c.surface : "transparent" },
+            { backgroundColor: selected ? c.high : hovered ? c.surface : "transparent", overflow: "hidden" },
           ];
         }}
       >
@@ -1210,7 +1210,7 @@ function Sidebar({ tabs, active }: { tabs: TabItem[]; active?: string }) {
 /** Phone bottom navigation bar, respecting the device's safe area. */
 function TabBar({ tabs, active, bottomInset }: { tabs: TabItem[]; active: string; bottomInset: number }) {
   return (
-    <View style={[s.tabBar, { paddingBottom: Math.max(bottomInset, 8) }]}>
+    <View style={[s.tabBar, elevation.lg, { bottom: Math.max(bottomInset, 10) }]}>
       {tabs.map((tab) => {
         const selected = active === tab.name;
         return (
@@ -1225,11 +1225,14 @@ function TabBar({ tabs, active, bottomInset }: { tabs: TabItem[]; active: string
             }}
             style={[s.tab, pointer]}
           >
-            <View style={[s.tabIndicator, selected && { backgroundColor: c.high }]}>
-              <Icon name={tab.icon} color={selected ? c.mint : c.secondary} size={20} />
+            <View>
+              <View style={s.tabIndicator}>
+                {selected && <BrandGradient />}
+                <Icon name={tab.icon} color={selected ? c.ink : c.secondary} size={20} />
+              </View>
               <NavBadge count={tab.badge ?? 0} />
             </View>
-            <T size={11.5} mono={selected} color={selected ? c.mint : c.secondary}>
+            <T size={11} mono={selected} color={selected ? c.mint : c.secondary}>
               {tab.name}
             </T>
           </Pressable>
@@ -1400,7 +1403,8 @@ export function Shell({
   const showSidebar = isDesktop && !fullscreen && !immersive && !publicPage && signedIn && Boolean(tab || title);
   const showTabBar = Boolean(tab) && !showSidebar;
   const contentMaxWidth = fullscreen ? undefined : wide ? 1180 : isTablet ? 760 : undefined;
-  const tabBarHeight = 64 + Math.max(insets.bottom, 8);
+  // The tab bar floats above the bottom edge: its height plus the gap below.
+  const tabBarHeight = 66 + Math.max(insets.bottom, 10);
   const safeChildren = React.Children.toArray(children).filter(
     (child) => typeof child !== "string",
   );
@@ -1641,8 +1645,6 @@ export const s = StyleSheet.create({
     minHeight: 60,
     paddingHorizontal: space.lg,
     backgroundColor: c.background,
-    borderBottomWidth: 1,
-    borderBottomColor: c.line,
     justifyContent: "center",
   },
   headerInner: {
@@ -1656,15 +1658,16 @@ export const s = StyleSheet.create({
   content: { padding: space.lg, gap: space.md },
   card: {
     backgroundColor: c.low,
-    borderRadius: radius.lg,
+    borderRadius: 22,
     borderWidth: 1,
     borderColor: c.line,
     padding: space.lg,
     gap: space.md,
+    ...elevation.sm,
   },
   group: {
     backgroundColor: c.low,
-    borderRadius: radius.lg,
+    borderRadius: 22,
     borderWidth: 1,
     borderColor: c.line,
     overflow: "hidden",
@@ -1684,7 +1687,7 @@ export const s = StyleSheet.create({
   iconButton: {
     width: touch,
     height: touch,
-    borderRadius: radius.md,
+    borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: c.low,
@@ -1727,7 +1730,7 @@ export const s = StyleSheet.create({
     paddingVertical: 12,
     paddingHorizontal: 14,
     minHeight: 60,
-    borderRadius: radius.lg,
+    borderRadius: 18,
     borderWidth: 1,
     borderColor: c.line,
   },
@@ -1752,7 +1755,7 @@ export const s = StyleSheet.create({
     alignItems: "center",
     backgroundColor: c.low,
     borderWidth: 1,
-    borderColor: c.line,
+    borderColor: "#f6e3a8",
     borderRadius: radius.pill,
     minHeight: 36,
   },
@@ -1771,36 +1774,39 @@ export const s = StyleSheet.create({
   photoCard: {
     width: "100%",
     aspectRatio: 3 / 4,
-    borderRadius: radius.lg,
+    borderRadius: 24,
     overflow: "hidden",
     backgroundColor: c.plum,
     justifyContent: "flex-end",
   },
   tabBar: {
     position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
+    left: space.md,
+    right: space.md,
     flexDirection: "row",
-    paddingTop: 6,
-    paddingHorizontal: space.sm,
+    paddingVertical: 6,
+    paddingHorizontal: space.xs,
     backgroundColor: c.low,
-    borderTopWidth: 1,
-    borderTopColor: c.line,
+    borderRadius: 26,
+    borderWidth: 1,
+    borderColor: c.line,
+    maxWidth: 560,
+    alignSelf: "center",
   },
   tab: {
     flex: 1,
     minHeight: 54,
     alignItems: "center",
     justifyContent: "center",
-    gap: 2,
+    gap: 3,
   },
   tabIndicator: {
-    width: 56,
+    width: 52,
     height: 30,
     borderRadius: radius.pill,
     alignItems: "center",
     justifyContent: "center",
+    overflow: "hidden",
   },
   navBadge: {
     position: "absolute",
@@ -1810,7 +1816,7 @@ export const s = StyleSheet.create({
     height: 17,
     paddingHorizontal: 4,
     borderRadius: 9,
-    backgroundColor: c.danger,
+    backgroundColor: c.mint,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1.5,
@@ -1846,7 +1852,7 @@ export const s = StyleSheet.create({
     backgroundColor: c.successSurface,
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: "#cce7d7",
+    borderColor: "#c7ebda",
     flexDirection: "row",
     alignItems: "center",
     gap: space.sm,

@@ -1335,12 +1335,12 @@ function CallScreenContent({
                     paddingHorizontal: 12,
                     paddingVertical: 9,
                     borderRadius: 14,
-                    backgroundColor: "rgba(8,13,16,0.72)",
+                    backgroundColor: "rgba(15,10,38,0.72)",
                     borderWidth: 1,
                     borderColor: "rgba(255,255,255,0.16)",
                   }}
                 >
-                  <Icon name="shield" size={16} color="#b9f5d5" />
+                  <Icon name="shield" size={16} color="#ffb8e0" />
                   <T
                     size={11}
                     color="#ffffff"
@@ -1372,7 +1372,7 @@ function CallScreenContent({
                     gap: 10,
                     padding: 16,
                     borderRadius: 18,
-                    backgroundColor: "rgba(8,13,16,0.8)",
+                    backgroundColor: "rgba(15,10,38,0.8)",
                   }}
                 >
                   <T size={14} bold color="#ffffff">
@@ -1406,7 +1406,7 @@ function CallScreenContent({
                     paddingHorizontal: 14,
                     paddingVertical: 12,
                     borderRadius: 16,
-                    backgroundColor: "rgba(8,13,16,0.82)",
+                    backgroundColor: "rgba(15,10,38,0.82)",
                     borderWidth: 1,
                     borderColor: callError
                       ? "rgba(255,120,140,0.6)"
@@ -1430,7 +1430,7 @@ function CallScreenContent({
                     paddingHorizontal: 12,
                     paddingVertical: 9,
                     borderRadius: 14,
-                    backgroundColor: "rgba(8,13,16,0.82)",
+                    backgroundColor: "rgba(15,10,38,0.82)",
                     borderWidth: 1,
                     borderColor: "rgba(255,120,140,0.6)",
                   }}

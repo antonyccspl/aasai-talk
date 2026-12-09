@@ -8,47 +8,49 @@ import { Platform, type TextStyle, type ViewStyle } from "react-native";
  * restyled in one place. Existing colour names are kept for compatibility.
  */
 export const colors = {
-  /** App background behind content. */
-  background: "#fff9f6",
+  // Palette taken from the Aasai Talk logo: hot pink and violet-blue people
+  // on a deep indigo background.
+  /** App background behind content (soft lavender white). */
+  background: "#f7f5ff",
   /** Raised surfaces: cards, sheets, inputs. */
   low: "#ffffff",
   /** Subtle filled surfaces: inputs, pressed rows. */
-  surface: "#fff1ee",
+  surface: "#f2eefe",
   /** Tinted fills: selected chips, avatars, icon tiles. */
-  high: "#fae6ea",
-  highest: "#edd5dd",
-  /** Brand / primary action colour (deep coral). */
-  mint: "#b02f46",
-  /** Darker brand shade for gradient ends and pressed states. */
-  brandDeep: "#7c3042",
+  high: "#ede7ff",
+  highest: "#ddd4fb",
+  /** Brand / primary action colour (logo pink, deep enough for text). */
+  mint: "#d42a8c",
+  /** Second brand colour (logo violet) for gradient ends and accents. */
+  brandDeep: "#6a4cf2",
   /** Text and icons placed on the brand colour. */
   ink: "#ffffff",
-  text: "#291d27",
-  secondary: "#6e5962",
-  muted: "#8a7880",
-  line: "#f0dfe2",
+  text: "#1b1440",
+  secondary: "#5d5782",
+  muted: "#8a85a8",
+  line: "#e6e1f5",
   /** Hairline separators inside grouped lists. */
-  divider: "#f3e6e8",
-  glow: "#fffcfa",
-  success: "#1a9d73",
-  error: "#b63f58",
-  danger: "#a9344f",
-  warning: "#a96b22",
+  divider: "#efebfa",
+  glow: "#fbfaff",
+  success: "#139e73",
+  error: "#d23652",
+  danger: "#d0304f",
+  warning: "#b7771c",
   /** Neutral grey for offline / inactive states (not an error). */
-  offline: "#9a8f94",
-  deep: "#281a21",
-  successSurface: "#edf8f2",
-  errorSurface: "#fff0f1",
-  champagne: "#e9c985",
+  offline: "#9a96b0",
+  deep: "#160e36",
+  successSurface: "#eaf8f2",
+  errorSurface: "#fff0f3",
+  champagne: "#ffd88f",
   /** Coin icon colour. */
-  coin: "#e7b84f",
-  plum: "#4d263d",
-  lilac: "#ecd8e6",
-  /** Dark immersive surfaces (calls, photo overlays). */
-  night: "#0b1114",
-  scrim: "rgba(20,10,16,0.55)",
-  overlayText: "#f6eef2",
-  focus: "rgba(176,47,70,0.35)",
+  coin: "#f2b632",
+  plum: "#3a2472",
+  lilac: "#e8e0ff",
+  /** Dark immersive surfaces (calls, photo overlays): the logo's indigo. */
+  night: "#0f0a26",
+  scrim: "rgba(18,10,50,0.55)",
+  overlayText: "#f1eeff",
+  focus: "rgba(212,42,140,0.32)",
 };
 
 export const fonts = {
@@ -89,7 +91,7 @@ const shadow = (
   blur: number,
   opacity: number,
   elevation: number,
-  tint = "40,20,30",
+  tint = "40,24,90",
 ): ViewStyle =>
   Platform.OS === "web"
     ? ({ boxShadow: `0 ${y}px ${blur}px rgba(${tint},${opacity})` } as ViewStyle)
@@ -103,9 +105,11 @@ const shadow = (
 
 /** Three elevation levels; most surfaces should use none (a border instead). */
 export const elevation = {
-  sm: shadow(1, 4, 0.06, 1),
-  md: shadow(6, 18, 0.08, 4),
-  lg: shadow(14, 36, 0.14, 12),
+  sm: shadow(2, 8, 0.06, 1),
+  md: shadow(8, 24, 0.09, 4),
+  lg: shadow(16, 40, 0.16, 12),
+  /** Soft pink glow under primary (gradient) buttons. */
+  brand: shadow(6, 18, 0.28, 4, "212,42,140"),
 };
 
 /**
@@ -114,14 +118,14 @@ export const elevation = {
  * gradients in styles crash some Android phones.
  */
 export const brandGradient = (dark = false): ViewStyle => ({
-  backgroundColor: dark ? "#3d1a2e" : "#962f44",
+  backgroundColor: dark ? "#1f1250" : "#a03cc4",
 });
 
 /** Semantic feedback colors, independent of the brand/action palette. */
 export const feedback = {
-  info: { background: "#F0F5FF", border: "#D7E3F8", accent: "#315DA8", text: "#334B70", iconBackground: "#E0EAFC", icon: "info", label: "Good to know" },
-  success: { background: "#EFF8F3", border: "#CCE7D7", accent: "#23734D", text: "#365E49", iconBackground: "#D9EFE2", icon: "check-circle", label: "Success" },
-  warning: { background: "#FFFAEE", border: "#EDDFB8", accent: "#8C6019", text: "#6B542D", iconBackground: "#F8EDCF", icon: "alert-triangle", label: "Heads up" },
-  error: { background: "#FFF2F3", border: "#F0D1D6", accent: "#A33149", text: "#793C49", iconBackground: "#F9DFE5", icon: "alert-circle", label: "Something went wrong" },
+  info: { background: "#F3F0FF", border: "#DDD4FB", accent: "#6A4CF2", text: "#463D7A", iconBackground: "#E6DFFF", icon: "info", label: "Good to know" },
+  success: { background: "#ECF9F3", border: "#C7EBDA", accent: "#139E73", text: "#2F5E4B", iconBackground: "#D3F1E3", icon: "check-circle", label: "Success" },
+  warning: { background: "#FFF8EB", border: "#F3E0B5", accent: "#C27C12", text: "#6B5125", iconBackground: "#FCEBC9", icon: "alert-triangle", label: "Heads up" },
+  error: { background: "#FFF1F4", border: "#F7CFD9", accent: "#D23652", text: "#7A3346", iconBackground: "#FCDDE5", icon: "alert-circle", label: "Something went wrong" },
 } as const;
 export type FeedbackTone = keyof typeof feedback;

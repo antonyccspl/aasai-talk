@@ -25,6 +25,7 @@ import {
 import { PhotoPicker } from "./photo-picker";
 import { formatTalkDuration, useDemo } from "./store";
 import { colors as c, feedback } from "./theme";
+import { GradientFill, gradients } from "./gradient";
 
 const hostDate = (value: string) => {
   const parsed = new Date(value.includes("T") ? value : `${value.slice(0, 10)}T00:00:00`);
@@ -496,6 +497,7 @@ export function HostWithdrawals({ preview = false }: { preview?: boolean }) {
     <Shell title="Host earnings">
       {previewMode && <Notice tone="info" title="Review in progress">Your application is pending review.</Notice>}
       <Card style={{ backgroundColor: c.plum, borderColor: c.plum, padding: 22, gap: 16, overflow: "hidden" }}>
+        <GradientFill spec={gradients.hero} />
         <Row style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
           <View style={{ gap: 5 }}>
             <T variant="label" color={c.overlayText}>YOUR AVAILABLE EARNINGS</T>

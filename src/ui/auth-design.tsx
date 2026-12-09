@@ -139,7 +139,7 @@ function BrandPanel({ split, compact, rounded = false }: { split: boolean; compa
     <View
       style={[
         styles.brand,
-        brandGradient(),
+        brandGradient(true),
         split
           ? styles.brandSplit
           : rounded
@@ -147,7 +147,7 @@ function BrandPanel({ split, compact, rounded = false }: { split: boolean; compa
             : { paddingTop: inset.top + (compact ? 16 : 28), paddingBottom: compact ? 52 : 68 },
       ]}
     >
-      <GradientFill spec={gradients.brand} style={rounded && !split ? { borderRadius: 28 } : null} />
+      <GradientFill spec={gradients.hero} style={rounded && !split ? { borderRadius: 28 } : null} />
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
         <AasaiTalkMark size={split ? 44 : 36} />
         <T variant="headline" color="#fff">Aasai Talk</T>
@@ -158,7 +158,16 @@ function BrandPanel({ split, compact, rounded = false }: { split: boolean; compa
           color="#fff"
           style={{ fontFamily: fonts.heavy, lineHeight: split ? 50 : compact ? 33 : 38, letterSpacing: -0.8 }}
         >
-          {AUTH_HEADLINE}
+          {AUTH_HEADLINE.split("\n")[0]}
+          {"\n"}
+          {/* Second line in the logo's pink, like "Aasai" in the logo. */}
+          <T
+            size={split ? 44 : compact ? 28 : 32}
+            color="#ff6cc0"
+            style={{ fontFamily: fonts.heavy, lineHeight: split ? 50 : compact ? 33 : 38, letterSpacing: -0.8 }}
+          >
+            {AUTH_HEADLINE.split("\n")[1]}
+          </T>
         </T>
         <T size={split ? 17 : 14.5} color={c.overlayText} style={{ maxWidth: 440 }}>
           {AUTH_TAGLINE}

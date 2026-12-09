@@ -391,12 +391,12 @@ const styles = StyleSheet.create({
   localFrame: {
     position: "absolute", top: 84, right: 16, width: 108, height: 152, zIndex: 2,
     borderRadius: 18, borderWidth: 2, borderColor: "rgba(255,255,255,0.35)", overflow: "hidden",
-    backgroundColor: "#1d1418",
+    backgroundColor: "#1e1548",
   },
   localTexture: { width: "100%", height: "100%" },
   remote: { ...StyleSheet.absoluteFill, zIndex: 0 },
   remotePlaceholder: {
-    ...StyleSheet.absoluteFill, zIndex: 1, backgroundColor: "#14201c",
+    ...StyleSheet.absoluteFill, zIndex: 1, backgroundColor: "#120a32",
     alignItems: "center", justifyContent: "center",
   },
   audioIndicator: { width: 1, height: 1 },

@@ -341,7 +341,7 @@ export function ZegoMedia({
 
   return (
     <View style={video
-      ? { width: "100%", height: "100%", minHeight: 220, position: "relative", alignItems: "center", justifyContent: "center", backgroundColor: "#120c10", overflow: "hidden" }
+      ? { width: "100%", height: "100%", minHeight: 220, position: "relative", alignItems: "center", justifyContent: "center", backgroundColor: "#0f0a26", overflow: "hidden" }
       : { width: "100%", height: audioPlaybackBlocked || (remoteStream && !audioPlaybackConfirmed) ? 64 : 1, minHeight: audioPlaybackBlocked || (remoteStream && !audioPlaybackConfirmed) ? 64 : 1, position: "relative", alignItems: "center", justifyContent: "center", backgroundColor: "transparent", overflow: "visible" }}>
       {video ? (
         <>
@@ -356,20 +356,20 @@ export function ZegoMedia({
             autoPlay
             playsInline
             muted
-            style={{ position: "absolute", top: 84, right: 16, width: 108, height: 152, objectFit: "cover", borderRadius: 18, border: "2px solid rgba(255,255,255,0.35)", boxShadow: "0 8px 24px rgba(0,0,0,0.35)", backgroundColor: "#1d1418", zIndex: 2 }}
+            style={{ position: "absolute", top: 84, right: 16, width: 108, height: 152, objectFit: "cover", borderRadius: 18, border: "2px solid rgba(255,255,255,0.35)", boxShadow: "0 8px 24px rgba(0,0,0,0.35)", backgroundColor: "#1e1548", zIndex: 2 }}
           />
         </>
       ) : (
         <audio ref={remoteAudioRef} autoPlay />
       )}
       {!remoteStream && videoPlaceholder ? (
-        <View style={{ position: "absolute", inset: 0, alignItems: "center", justifyContent: "center", backgroundColor: "#120c10" }}>
+        <View style={{ position: "absolute", inset: 0, alignItems: "center", justifyContent: "center", backgroundColor: "#0f0a26" }}>
           {videoPlaceholder}
         </View>
       ) : null}
       {audioPlaybackBlocked || (remoteStream && !audioPlaybackConfirmed) ? (
         <Pressable accessibilityRole="button" onPress={() => void enableRemoteAudio()} style={{ position: "absolute", bottom: video ? 170 : 12, zIndex: 5, alignSelf: "center", paddingHorizontal: 16, paddingVertical: 10, borderRadius: 22, backgroundColor: "#fff" }}>
-          <Text style={{ color: "#14201c", fontWeight: "600" }}>
+          <Text style={{ color: "#120a32", fontWeight: "600" }}>
             {audioPlaybackBlocked ? "Tap to enable call audio" : "Can't hear? Tap for audio"}
           </Text>
         </Pressable>

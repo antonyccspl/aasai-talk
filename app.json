@@ -59,7 +59,7 @@
         "expo-notifications",
         {
           "defaultChannel": "messages",
-          "color": "#e23744"
+          "color": "#d42a8c"
         }
       ],
       [
@@ -80,9 +80,9 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#faf7ff",
+          "backgroundColor": "#120a32",
           "image": "./assets/images/aasai-talk-logo.jpg",
-          "imageWidth": 76
+          "imageWidth": 160
         }
       ],
       "@react-native-community/datetimepicker",

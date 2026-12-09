@@ -61,32 +61,44 @@ export function GradientFill({
 
 export const gradients = {
   brand: {
-    colors: ["#7c3042", "#b02f46"],
+    colors: ["#ec2f98", "#6a4cf2"],
     locations: [0, 1],
     direction: "right",
   },
   brandDark: {
-    colors: ["#281221", "#52233b"],
+    colors: ["#2b0f64", "#120a32"],
+    locations: [0, 1],
+    direction: "down",
+  },
+  /** Login and welcome hero: the logo's indigo with a violet glow. */
+  hero: {
+    colors: ["#3b1687", "#1d0f4f", "#100a2c"],
+    locations: [0, 0.55, 1],
+    direction: "down",
+  },
+  /** Very light brand wash for highlighted cards. */
+  brandWash: {
+    colors: ["#fff0f8", "#f0ecff"],
     locations: [0, 1],
     direction: "right",
   },
   photoShade: {
-    colors: ["rgba(0,0,0,0)", "rgba(0,0,0,0)", "rgba(18,8,14,0.82)"],
+    colors: ["rgba(15,10,38,0)", "rgba(15,10,38,0)", "rgba(15,10,38,0.86)"],
     locations: [0, 0.45, 1],
     direction: "down",
   },
   callTopShade: {
-    colors: ["rgba(0,0,0,0.55)", "rgba(0,0,0,0)"],
+    colors: ["rgba(15,10,38,0.6)", "rgba(15,10,38,0)"],
     locations: [0, 1],
     direction: "down",
   },
   callFooterShade: {
-    colors: ["rgba(0,0,0,0.78)", "rgba(0,0,0,0.45)", "rgba(0,0,0,0)"],
+    colors: ["rgba(15,10,38,0.85)", "rgba(15,10,38,0.5)", "rgba(15,10,38,0)"],
     locations: [0, 0.6, 1],
     direction: "up",
   },
   audioCallBackdrop: {
-    colors: ["rgba(40,18,33,0.72)", "rgba(18,10,16,0.9)", "#0c080b"],
+    colors: ["rgba(58,26,120,0.72)", "rgba(20,12,56,0.92)", "#0b0720"],
     locations: [0, 0.55, 1],
     direction: "down",
   },

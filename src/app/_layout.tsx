@@ -29,6 +29,7 @@ import { fetchPhoneWalletBalance } from "@/data/wallet";
 import { LanguageProvider } from "@/ui/language";
 import { DemoProvider, people, useDemo } from "@/ui/store";
 import { colors, elevation, fonts, radius } from "@/ui/theme";
+import { GradientFill, gradients } from "@/ui/gradient";
 import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Figtree_400Regular, Figtree_600SemiBold, Figtree_700Bold, Figtree_800ExtraBold, useFonts } from "@expo-google-fonts/figtree";
@@ -69,8 +70,9 @@ function IncomingMessageBanner() {
     <Animated.View pointerEvents="box-none" style={{ position: "absolute", top: insets.top + 8, left: 12, right: 12, zIndex: 1000, alignItems: "center", transform: [{ translateY }] }}>
       <View style={[{ width: "100%", maxWidth: 440, backgroundColor: colors.low, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.line, padding: 12, flexDirection: "row", alignItems: "center", gap: 10 }, elevation.lg]}>
         <Pressable accessibilityRole="button" accessibilityLabel={`Open message from ${name}`} onPress={openChat} style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 10 }}>
-          <View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: colors.high, alignItems: "center", justifyContent: "center" }}>
-            <Text style={{ color: colors.mint, fontFamily: fonts.bold, fontSize: 14 }}>{initials}</Text>
+          <View style={{ width: 42, height: 42, borderRadius: 21, overflow: "hidden", alignItems: "center", justifyContent: "center" }}>
+            <GradientFill spec={gradients.brand} />
+            <Text style={{ color: colors.ink, fontFamily: fonts.bold, fontSize: 14 }}>{initials}</Text>
           </View>
           <View style={{ flex: 1, gap: 2 }}>
             <Text style={{ color: colors.text, fontSize: 14, fontFamily: fonts.bold }} numberOfLines={1}>{name}</Text>

@@ -336,7 +336,8 @@ function HostDashboardHome() {
         </T>
       </View>
       {error ? <Notice error>{error}</Notice> : null}
-      <Card style={{ backgroundColor: c.plum, borderColor: c.plum, gap: 6 }}>
+      <Card style={{ backgroundColor: c.plum, borderColor: c.plum, gap: 6, overflow: "hidden" }}>
+        <GradientFill spec={gradients.hero} />
         <T variant="label" color={c.overlayText}>AVAILABLE TO WITHDRAW</T>
         <T variant="display" color="#fff">{money(dashboard?.available_earnings_paise)}</T>
         <T size={12.5} color={c.overlayText}>You earn ₹5 per audio minute and ₹10 per video minute.</T>

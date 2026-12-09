@@ -658,7 +658,7 @@ export function personFor(id?: string) {
     interests: [],
     bio: "",
     status: derivePresenceStatus({ baseStatus: "Offline", available: false }),
-    color: "#e23744",
+    color: "#d42a8c",
   } satisfies Person;
 }
 
