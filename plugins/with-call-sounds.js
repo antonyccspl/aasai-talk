@@ -13,6 +13,15 @@ module.exports = function withCallSounds(config) {
       if (!value.modResults.contents.includes('add(CallSoundsPackage())'))
         throw new Error('Could not register CallSoundsPackage in MainApplication');
     }
+    // Record crashes from the very start of the app process.
+    if (!value.modResults.contents.includes('CrashRecorder.install(this)')) {
+      value.modResults.contents = value.modResults.contents.replace(
+        /override fun onCreate\(\) \{\s*super\.onCreate\(\)/,
+        match => `${match}\n    CrashRecorder.install(this)`,
+      );
+      if (!value.modResults.contents.includes('CrashRecorder.install(this)'))
+        throw new Error('Could not install CrashRecorder in MainApplication');
+    }
     return value;
   });
     config = IOSConfig.XcodeProjectFile.withBuildSourceFile(config, {

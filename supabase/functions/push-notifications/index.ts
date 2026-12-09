@@ -140,8 +140,11 @@ async function sendPushyNotification(
   token: string,
   data: Record<string, string>,
   ttl: number,
+  reportFailure?: (detail: Record<string, unknown>) => Promise<void>,
 ) {
-  const response = await fetch(
+  let response: Response;
+  try {
+    response = await fetch(
     `https://api.pushy.me/push?api_key=${encodeURIComponent(getPushyApiKey())}`,
     {
       signal: AbortSignal.timeout(8000),
@@ -149,15 +152,28 @@ async function sendPushyNotification(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ to: token, data, time_to_live: ttl }),
     },
-  );
+    );
+  } catch (error) {
+    const reason = error instanceof Error ? `${error.name}: ${error.message}` : "unknown error";
+    console.error("Pushy notification request failed:", reason);
+    await reportFailure?.({ provider: "pushy", stage: "request", reason }).catch(() => undefined);
+    return false;
+  }
   const result = await response.json().catch(() => null);
   if (!response.ok || result?.success !== true) {
-    console.error(
-      "Pushy notification request failed:",
-      response.status,
-      typeof result?.code === "string" ? result.code : "",
-      typeof result?.error === "string" ? result.error : "",
-    );
+    const code = typeof result?.code === "string" ? result.code : "";
+    const message = typeof result?.error === "string" ? result.error : "";
+    console.error("Pushy notification request failed:", response.status, code, message);
+    await reportFailure?.({ provider: "pushy", stage: "response", status: response.status, code, error: message })
+      .catch(() => undefined);
+    return false;
+  }
+  // Pushy still answers "success" when the token is unknown, listing it in
+  // info.failed: that device did not get the alert.
+  if (Array.isArray(result?.info?.failed) && result.info.failed.includes(token)) {
+    console.error("Pushy reported the device token as not registered.");
+    await reportFailure?.({ provider: "pushy", stage: "delivery", code: "TOKEN_NOT_REGISTERED" })
+      .catch(() => undefined);
     return false;
   }
   return true;
@@ -210,7 +226,7 @@ Deno.serve(async (request) => {
         : call.caller_phone;
       if (recipientPhone !== identity.phone)
         return Response.json({ error: "Incoming call is not authorized." }, { status: 403, headers: corsHeaders });
-      if (call.status !== "ringing" || Date.parse(call.created_at) <= Date.now() - 60000)
+      if (call.status !== "ringing" || Date.parse(call.created_at) <= Date.now() - 75000)
         return Response.json({ active: false }, { headers: { ...corsHeaders, "Cache-Control": "no-store" } });
       const callerPhone = identity.phone === call.host_phone
         ? call.caller_phone
@@ -532,7 +548,7 @@ Deno.serve(async (request) => {
       if (!data || data.initiator_phone !== identity.phone)
         return Response.json({ error: "Incoming call is not authorized." }, { status: 403, headers: corsHeaders });
       if (data.status === "connected") return Response.json({ sent: 0, received: true }, { headers: corsHeaders });
-      if (data.status !== "ringing" || Date.parse(data.created_at) <= Date.now() - 60000)
+      if (data.status !== "ringing" || Date.parse(data.created_at) <= Date.now() - 75000)
         return Response.json({ error: "This call has already ended." }, { status: 409, headers: corsHeaders });
       recipientPhone = data.initiator_phone === data.caller_phone
         ? data.host_phone
@@ -578,7 +594,7 @@ Deno.serve(async (request) => {
       message = `${callerName} is calling you.`;
       channelId = "calls";
       priority = "high";
-      ttl = 45;
+      ttl = 75;
       route = `/calls/incoming/${phoneUserId(identity.phone)}?type=${data.call_type}&session=${data.id}&name=${encodeURIComponent(callerName)}`;
       incomingCallPayload = {
         route,
@@ -589,7 +605,7 @@ Deno.serve(async (request) => {
         callerPhone: identity.phone,
         callerName,
         hostPhone: data.host_phone,
-        expiresAt: new Date(Date.parse(data.created_at) + 60_000).toISOString(),
+        expiresAt: new Date(Date.parse(data.created_at) + 75_000).toISOString(),
       };
     } else if (event === "message") {
       const { data, error } = await admin.from("phone_messages")
@@ -723,7 +739,14 @@ Deno.serve(async (request) => {
           expiresAt: incomingCallPayload?.expiresAt ?? "",
           title,
           message,
-        }, ttl);
+        }, ttl, async (detail) => {
+          await admin.from("app_diagnostic_events").insert({
+            kind: "push_failure",
+            phone: recipientPhone,
+            platform: "android",
+            detail: { ...detail, event, event_id: eventId },
+          });
+        });
       }
       const response = await fetch("https://exp.host/--/api/v2/push/send", {
         signal: AbortSignal.timeout(8000),

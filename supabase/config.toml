@@ -13,6 +13,9 @@ verify_jwt = true
 [functions.push-notifications]
 verify_jwt = true
 
+[functions.app-diagnostics]
+verify_jwt = true
+
 [functions.moderator-ops]
 verify_jwt = true
 

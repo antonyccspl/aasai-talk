@@ -967,7 +967,7 @@ function CallScreenContent({
     // Give the person a full response window before trying someone else.
     // A ringing request also makes their directory card appear busy, which
     // must not be treated as a declined call while this timer is running.
-    }, 30_000);
+    }, 60_000);
     return () => clearTimeout(timeout);
   }, [
     auth.demoPhone,
@@ -1925,6 +1925,8 @@ export function CallDetail({
   const d = useDemo();
   const auth = useAuth();
   const hostViewer = d.hostStatus === "approved";
+  // Only male members pay for calls, whichever side started the call.
+  const memberPays = d.paid && d.profile.gender === "Male" && !hostViewer;
   const localCall =
     d.calls.find((x) => x.id === id) ||
     d.calls.find((x) => x.person === id);
@@ -2019,7 +2021,7 @@ export function CallDetail({
           detail={duration(displaySeconds)}
           icon="clock"
         />
-      {d.paid && !call.incoming && (
+      {memberPays && (
           <Setting
             title="Amount"
             detail={
@@ -2032,7 +2034,7 @@ export function CallDetail({
             icon="credit-card"
           />
         )}
-        {d.paid && !call.incoming && (
+        {memberPays && (
           <Setting
             title="Available coins"
             detail={coins(d.balance)}
@@ -2053,7 +2055,7 @@ export function CallDetail({
           onPress={() => go(`/calls/outgoing/${p.id}?type=${callAgainType}`)}
         />
       )}
-      {d.paid && !call.incoming && d.balance < 20 && (
+      {memberPays && d.balance < 20 && (
         <Notice tone="warning" title="Your balance is running low">Add coins to make another call.</Notice>
       )}
       {!hostViewer && d.profile.gender === "Male" && p.status !== "Available" && (

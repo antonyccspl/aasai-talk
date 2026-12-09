@@ -529,7 +529,7 @@ Deno.serve(async (request) => {
         if (!activeCallsByHostPhone.has(call.host_phone))
           activeCallsByHostPhone.set(call.host_phone, call);
       const callPresenceThreshold = Date.now() - 300000;
-      const incomingCallThreshold = Date.now() - 60000;
+      const incomingCallThreshold = Date.now() - 75000;
       const today = Date.now() - 86400000;
       return reply({
         items: (profiles || []).map((profile) => {

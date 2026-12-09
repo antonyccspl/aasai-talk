@@ -1,7 +1,9 @@
 import {
   endAndroidCallUi,
+  requestCallMediaPermissionsOnce,
   subscribeToAndroidCallActions,
 } from "@/data/android-incoming-calls";
+import { uploadLastCrashReport } from "@/data/crash-reports";
 import { AuthProvider, useAuth } from "@/data/auth";
 import {
   chargePhoneCallMinute,
@@ -467,7 +469,17 @@ function AppNavigator() {
     )
       return;
     void getIdentityToken()
-      .then(ensureAndroidCallAlerts)
+      .then(async (token) => {
+        // Send the report of any earlier crash first: it must not depend on
+        // call-alert registration succeeding.
+        await uploadLastCrashReport(token).catch(() => undefined);
+        await ensureAndroidCallAlerts(token).catch((error: unknown) =>
+          console.warn("Unable to register Android call alerts:", error),
+        );
+        await requestCallMediaPermissionsOnce().catch((error: unknown) =>
+          console.warn("Unable to ask for call permissions:", error),
+        );
+      })
       .catch((error: unknown) => {
         console.warn("Unable to register Android call alerts:", error);
       });

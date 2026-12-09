@@ -1,4 +1,4 @@
-import { AppState, Platform } from "react-native";
+import { AppState, PermissionsAndroid, Platform } from "react-native";
 
 type CallKeepModule = typeof import("react-native-callkeep");
 type AndroidCallAction = {
@@ -171,4 +171,24 @@ export async function showAndroidIncomingCallUi(
 export function endAndroidCallUi(uuid: string) {
   if (Platform.OS !== "android" || !callUuidPattern.test(uuid)) return;
   callKeepModule().default.endCall(uuid);
+}
+
+/**
+ * Asks once, right after sign-in, for the microphone and camera that calls
+ * need. Without this the permission prompt appears in the middle of answering
+ * a call, which confuses first-time members. Prompts only while Android still
+ * allows asking; a refusal is respected and asked again only during a call.
+ */
+export async function requestCallMediaPermissionsOnce() {
+  if (Platform.OS !== "android" || AppState.currentState !== "active") return;
+  const wanted = [
+    PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
+    PermissionsAndroid.PERMISSIONS.CAMERA,
+  ];
+  const missing: typeof wanted = [];
+  for (const permission of wanted) {
+    if (!(await PermissionsAndroid.check(permission))) missing.push(permission);
+  }
+  if (!missing.length) return;
+  await PermissionsAndroid.requestMultiple(missing);
 }

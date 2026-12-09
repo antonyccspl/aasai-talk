@@ -8,6 +8,45 @@ import android.os.Looper
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.*
 import com.facebook.react.uimanager.ViewManager
+import java.io.File
+import java.io.PrintWriter
+import java.io.StringWriter
+
+/**
+ * Saves the last crash (native, or a fatal JavaScript error, which React Native
+ * rethrows as a native exception) to a private file before Android closes the
+ * app. The app uploads it on the next launch so the cause can be fixed.
+ */
+object CrashRecorder {
+  private const val FILE_NAME = "aasai-last-crash.txt"
+  @Volatile private var installed = false
+
+  fun install(context: Context) {
+    if (installed) return
+    installed = true
+    val app = context.applicationContext
+    val previous = Thread.getDefaultUncaughtExceptionHandler()
+    Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+      try {
+        val trace = StringWriter().also { error.printStackTrace(PrintWriter(it)) }.toString()
+        val header = "time=${System.currentTimeMillis()}\nthread=${thread.name}\n" +
+          "android=${Build.VERSION.SDK_INT}\ndevice=${Build.MANUFACTURER} ${Build.MODEL}\n\n"
+        File(app.filesDir, FILE_NAME).writeText((header + trace).take(60000))
+      } catch (_: Throwable) {
+        // Never block the original crash handling.
+      }
+      previous?.uncaughtException(thread, error)
+    }
+  }
+
+  fun take(context: Context): String? {
+    val file = File(context.applicationContext.filesDir, FILE_NAME)
+    if (!file.exists()) return null
+    val text = file.readText()
+    file.delete()
+    return text
+  }
+}
 
 class CallSoundsPackage : ReactPackage {
   override fun createNativeModules(context: ReactApplicationContext): List<NativeModule> = listOf(CallSoundsModule(context))
@@ -27,8 +66,16 @@ class CallSoundsModule(private val context: ReactApplicationContext) : ReactCont
   private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
     if (change < 0) handler.post { stopInternal() }
   }
-  init { context.addLifecycleEventListener(this) }
+  init {
+    CrashRecorder.install(context)
+    context.addLifecycleEventListener(this)
+  }
   override fun getName() = "CallSounds"
+
+  @ReactMethod
+  fun takeLastCrash(promise: Promise) {
+    try { promise.resolve(CrashRecorder.take(context)) } catch (error: Exception) { promise.resolve(null) }
+  }
 
   private fun stopInternal() {
     handler.removeCallbacksAndMessages(null)
@@ -106,7 +153,7 @@ class CallSoundsModule(private val context: ReactApplicationContext) : ReactCont
           tone?.startTone(ToneGenerator.TONE_SUP_RINGTONE)
         }
         // Safety cutoff even if JavaScript disconnects during development.
-        handler.postDelayed({ if (owner == key) stopInternal() }, 60000)
+        handler.postDelayed({ if (owner == key) stopInternal() }, 75000)
         promise.resolve(true)
       } catch (error: Exception) {
         stopInternal(); promise.reject("CALL_SOUND", "Unable to play call sound", error)
