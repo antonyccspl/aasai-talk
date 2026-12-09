@@ -155,6 +155,7 @@ function CallScreenContent({
 }: CallScreenProps) {
   const d = useDemo();
   const auth = useAuth();
+  const getIdentityToken = auth.getIdentityToken;
   const isMalePayer = d.profile.gender === "Male";
   const { height: viewportHeight } = useWindowDimensions();
   const directoryPerson = people.find((person) => person.id === id);
@@ -952,6 +953,10 @@ function CallScreenContent({
       void (async () => {
         try {
           await updatePhoneCall(activeId, callerPhone, "missed");
+          // Stop the ringing on the other phone before trying someone else.
+          void getIdentityToken()
+            .then((token) => sendPushEvent(token, "call_ended", activeId))
+            .catch((error: unknown) => console.warn("Unable to stop the other phone ringing:", error));
           const latest = await fetchPhoneCallState(activeId, callerPhone);
           if (latest.status === "missed") {
             if (hostInitiated) finishUnansweredHostCall();
@@ -972,6 +977,7 @@ function CallScreenContent({
   }, [
     auth.demoPhone,
     finishUnansweredHostCall,
+    getIdentityToken,
     p.name,
     hostInitiated,
     mediaSessionId,

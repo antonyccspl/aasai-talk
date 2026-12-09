@@ -1,4 +1,5 @@
 import {
+  askToKeepCallAlertsRunning,
   endAndroidCallUi,
   requestCallMediaPermissionsOnce,
   subscribeToAndroidCallActions,
@@ -12,7 +13,7 @@ import {
   subscribeToPhoneCallState,
   updatePhoneCall,
 } from "@/data/call-sessions";
-import { startCallSound, stopCallSound } from "@/data/call-sounds";
+import { cancelNativeIncomingCall, startCallSound, stopCallSound } from "@/data/call-sounds";
 import { fetchHostCurrentSlabs } from "@/data/host-metrics";
 import {
   sendPresenceHeartbeat,
@@ -479,6 +480,9 @@ function AppNavigator() {
         await requestCallMediaPermissionsOnce().catch((error: unknown) =>
           console.warn("Unable to ask for call permissions:", error),
         );
+        await askToKeepCallAlertsRunning().catch((error: unknown) =>
+          console.warn("Unable to ask about battery saver:", error),
+        );
       })
       .catch((error: unknown) => {
         console.warn("Unable to register Android call alerts:", error);
@@ -503,6 +507,8 @@ function AppNavigator() {
       stopIncomingStatusRef.current?.();
       incomingSessionRef.current = call.id;
       acknowledgeVisibleCall();
+      // The app is showing this call now: stop the background ring notification.
+      void cancelNativeIncomingCall(call.id);
       const soundKey = `incoming-call-${call.id}`;
       incomingSoundKeyRef.current = soundKey;
       // Start alerting before navigation so the recipient is notified
@@ -512,6 +518,7 @@ function AppNavigator() {
       );
       const stopWatching = subscribeToPhoneCallState(call.id, demoPhone, (state) => {
         if (state.status === "ringing") return;
+        void cancelNativeIncomingCall(call.id);
         if (state.status !== "connected") endAndroidCallUi(call.id);
         void stopCallSound(soundKey);
         if (incomingSoundKeyRef.current === soundKey)

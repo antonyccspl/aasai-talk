@@ -3,6 +3,10 @@ import { NativeModules, Platform } from "react-native";
 type CallSounds = {
   start(key: string, incoming: boolean, speaker: boolean): Promise<boolean>;
   stop(key: string): Promise<void>;
+  showIncomingCall?(callId: string, title: string, body: string, expiresAtMs: number): Promise<boolean>;
+  cancelIncomingCall?(callId: string): Promise<void>;
+  isIgnoringBatteryOptimizations?(): Promise<boolean>;
+  requestIgnoreBatteryOptimizations?(): Promise<boolean>;
 };
 type BrowserCallSound = {
   context: AudioContext;
@@ -166,4 +170,31 @@ export async function stopCallSound(key: string) {
 export async function stopAllCallSounds() {
   if (Platform.OS !== "web") return;
   await Promise.all([...browserSounds.keys()].map((key) => stopBrowserCallSound(key)));
+}
+
+/**
+ * Android: rings with the phone's ringtone through a call notification, for
+ * when the app is closed or in the background. Returns false when unavailable.
+ */
+export async function showNativeIncomingCall(callId: string, title: string, body: string, expiresAtMs: number) {
+  if (Platform.OS !== "android" || !native?.showIncomingCall) return false;
+  return native.showIncomingCall(callId, title, body, expiresAtMs).catch(() => false);
+}
+
+/** Stops the ringing call notification for this call, if any. */
+export async function cancelNativeIncomingCall(callId: string) {
+  if (Platform.OS !== "android" || !native?.cancelIncomingCall) return;
+  await native.cancelIncomingCall(callId).catch(() => undefined);
+}
+
+/** Android: true when battery saver will not pause call alerts. */
+export async function callAlertsAllowedInBackground() {
+  if (Platform.OS !== "android" || !native?.isIgnoringBatteryOptimizations) return true;
+  return native.isIgnoringBatteryOptimizations().catch(() => true);
+}
+
+/** Android: shows the one-tap prompt to keep call alerts running while asleep. */
+export async function requestCallAlertsInBackground() {
+  if (Platform.OS !== "android" || !native?.requestIgnoreBatteryOptimizations) return false;
+  return native.requestIgnoreBatteryOptimizations().catch(() => false);
 }

@@ -1,4 +1,6 @@
+import * as SecureStore from "expo-secure-store";
 import { AppState, PermissionsAndroid, Platform } from "react-native";
+import { callAlertsAllowedInBackground, requestCallAlertsInBackground } from "./call-sounds";
 
 type CallKeepModule = typeof import("react-native-callkeep");
 type AndroidCallAction = {
@@ -179,11 +181,22 @@ export function endAndroidCallUi(uuid: string) {
  * a call, which confuses first-time members. Prompts only while Android still
  * allows asking; a refusal is respected and asked again only during a call.
  */
+/**
+ * Android 12+ needs "Nearby devices" (BLUETOOTH_CONNECT) before the call
+ * engine starts: it checks for Bluetooth headsets, and without the permission
+ * Android closes the app as a call is answered.
+ */
+export function callBluetoothPermissions() {
+  if (Platform.OS !== "android" || Number(Platform.Version) < 31) return [];
+  return [PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT];
+}
+
 export async function requestCallMediaPermissionsOnce() {
   if (Platform.OS !== "android" || AppState.currentState !== "active") return;
   const wanted = [
     PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
     PermissionsAndroid.PERMISSIONS.CAMERA,
+    ...callBluetoothPermissions(),
   ];
   const missing: typeof wanted = [];
   for (const permission of wanted) {
@@ -191,4 +204,21 @@ export async function requestCallMediaPermissionsOnce() {
   }
   if (!missing.length) return;
   await PermissionsAndroid.requestMultiple(missing);
+}
+
+const batteryPromptKey = "aasai-battery-prompt-at";
+
+/**
+ * Android's battery saver can pause the call-alert connection while the
+ * phone sleeps, so calls stop ringing. If it applies to this app, show
+ * Android's one-tap "always run in background" prompt - at most once a day,
+ * so a member who declines is not nagged.
+ */
+export async function askToKeepCallAlertsRunning() {
+  if (Platform.OS !== "android" || AppState.currentState !== "active") return;
+  if (await callAlertsAllowedInBackground()) return;
+  const last = Number(await SecureStore.getItemAsync(batteryPromptKey));
+  if (Number.isFinite(last) && Date.now() - last < 24 * 60 * 60 * 1000) return;
+  await SecureStore.setItemAsync(batteryPromptKey, String(Date.now()));
+  await requestCallAlertsInBackground();
 }

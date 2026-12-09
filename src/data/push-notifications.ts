@@ -8,7 +8,7 @@ import {
   setupAndroidCallAccount,
   showAndroidIncomingCallUi,
 } from "./android-incoming-calls";
-import { startCallSound, stopCallSound } from "./call-sounds";
+import { cancelNativeIncomingCall, showNativeIncomingCall, startCallSound, stopCallSound } from "./call-sounds";
 import { supabasePublishableKey, supabaseUrl } from "./supabase-config";
 
 export type PushPreferences = {
@@ -62,6 +62,7 @@ function stopBackgroundRinging(callId: string) {
   if (timer) clearTimeout(timer);
   ringingCallTimers.delete(callId);
   endAndroidCallUi(callId);
+  void cancelNativeIncomingCall(callId);
   void stopCallSound(incomingRingKey(callId)).catch(() => undefined);
   void notificationsModule()
     .dismissNotificationAsync(incomingCallNotificationId(callId))
@@ -141,16 +142,20 @@ export function registerAndroidPushListener() {
       }
       if (!shown) {
         // No full-screen call screen (Phone account off or not allowed):
-        // ring with the phone's ringtone and show a call notification.
-        void startCallSound(incomingRingKey(callId), true, true).catch((error: unknown) =>
-          console.warn("Unable to play the incoming-call ringtone:", error),
-        );
+        // ring through a call notification that loops the phone's ringtone.
+        // It needs no audio focus, so it rings while the app is closed.
         const title = payload.callType === "video" ? "Incoming video call" : "Incoming call";
         const body = `${callerName} is calling you. Tap to answer.`;
-        await showIncomingCallNotification(callId, title, body).catch((error: unknown) => {
-          console.warn("Unable to show the call notification; using Pushy instead:", error);
-          Pushy.notify(title, body, payload);
-        });
+        const ringing = await showNativeIncomingCall(callId, title, body, expiresAt);
+        if (!ringing) {
+          void startCallSound(incomingRingKey(callId), true, true).catch((error: unknown) =>
+            console.warn("Unable to play the incoming-call ringtone:", error),
+          );
+          await showIncomingCallNotification(callId, title, body).catch((error: unknown) => {
+            console.warn("Unable to show the call notification; using Pushy instead:", error);
+            Pushy.notify(title, body, payload);
+          });
+        }
       }
       // If the caller's app never sends "call ended", stop ringing when the
       // call expires so the phone does not ring forever.

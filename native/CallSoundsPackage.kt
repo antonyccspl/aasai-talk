@@ -1,10 +1,18 @@
 package com.anonymous.aasaitalk
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.media.*
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
+import android.provider.Settings
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.*
 import com.facebook.react.uimanager.ViewManager
@@ -71,6 +79,110 @@ class CallSoundsModule(private val context: ReactApplicationContext) : ReactCont
     context.addLifecycleEventListener(this)
   }
   override fun getName() = "CallSounds"
+
+  companion object {
+    private const val RING_CHANNEL = "incoming-call-ringing"
+    private const val RING_NOTIFICATION_ID = 7301
+  }
+
+  /**
+   * Rings for an incoming call while the app is closed or in the background.
+   * A call-category notification on a ringtone channel, marked insistent, makes
+   * Android loop the phone's own ringtone until it is opened, cancelled or the
+   * call expires. It needs no audio focus, so it rings even when the app is not
+   * on screen, and it follows the phone's silent and vibrate settings.
+   */
+  @ReactMethod
+  fun showIncomingCall(callId: String, title: String, body: String, expiresAtMs: Double, promise: Promise) {
+    try {
+      val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+      val ringtone = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+      if (Build.VERSION.SDK_INT >= 26 && manager.getNotificationChannel(RING_CHANNEL) == null) {
+        val channel = NotificationChannel(RING_CHANNEL, "Incoming calls (ringing)", NotificationManager.IMPORTANCE_HIGH)
+        channel.description = "Rings when someone calls you on Aasai Talk."
+        channel.setSound(
+          ringtone,
+          AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build(),
+        )
+        channel.enableVibration(true)
+        channel.vibrationPattern = longArrayOf(0, 800, 600, 800, 600, 800)
+        channel.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        manager.createNotificationChannel(channel)
+      }
+      val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
+      if (launch == null) { promise.resolve(false); return }
+      launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+      launch.putExtra("aasaiIncomingCallId", callId)
+      val pending = PendingIntent.getActivity(
+        context, callId.hashCode(), launch,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      )
+      val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, RING_CHANNEL)
+        else Notification.Builder(context)
+      builder
+        .setSmallIcon(context.applicationInfo.icon)
+        .setContentTitle(title)
+        .setContentText(body)
+        .setCategory(Notification.CATEGORY_CALL)
+        .setVisibility(Notification.VISIBILITY_PUBLIC)
+        .setOngoing(true)
+        .setAutoCancel(true)
+        .setContentIntent(pending)
+        .setFullScreenIntent(pending, true)
+      if (Build.VERSION.SDK_INT < 26) {
+        @Suppress("DEPRECATION")
+        builder.setPriority(Notification.PRIORITY_MAX).setSound(ringtone, AudioManager.STREAM_RING)
+          .setVibrate(longArrayOf(0, 800, 600, 800, 600, 800))
+      }
+      val remaining = expiresAtMs.toLong() - System.currentTimeMillis()
+      if (Build.VERSION.SDK_INT >= 26 && remaining > 0) builder.setTimeoutAfter(remaining)
+      val notification = builder.build()
+      notification.flags = notification.flags or Notification.FLAG_INSISTENT
+      manager.notify(callId, RING_NOTIFICATION_ID, notification)
+      promise.resolve(true)
+    } catch (error: Exception) {
+      promise.resolve(false)
+    }
+  }
+
+  @ReactMethod
+  fun cancelIncomingCall(callId: String, promise: Promise) {
+    try {
+      val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+      manager.cancel(callId, RING_NOTIFICATION_ID)
+    } catch (_: Exception) {}
+    promise.resolve(null)
+  }
+
+  /** True when Android's battery saver may not pause call alerts for this app. */
+  @ReactMethod
+  fun isIgnoringBatteryOptimizations(promise: Promise) {
+    try {
+      val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+      promise.resolve(Build.VERSION.SDK_INT < 23 || power.isIgnoringBatteryOptimizations(context.packageName))
+    } catch (_: Exception) {
+      promise.resolve(true)
+    }
+  }
+
+  /** Shows Android's one-tap "Allow app to always run in background?" prompt. */
+  @ReactMethod
+  fun requestIgnoreBatteryOptimizations(promise: Promise) {
+    try {
+      if (Build.VERSION.SDK_INT < 23) { promise.resolve(false); return }
+      val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+        .setData(Uri.parse("package:${context.packageName}"))
+      val activity = context.currentActivity
+      if (activity != null) activity.startActivity(intent)
+      else context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+      promise.resolve(true)
+    } catch (_: Exception) {
+      promise.resolve(false)
+    }
+  }
 
   @ReactMethod
   fun takeLastCrash(promise: Promise) {

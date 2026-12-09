@@ -8,6 +8,13 @@ module.exports = function withPushyAndroid(config) {
   config = AndroidConfig.Permissions.withPermissions(config, [
     "android.permission.FOREGROUND_SERVICE",
     "android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING",
+    // The ZEGO call engine reads connected Bluetooth headsets when a call
+    // starts. On Android 12+ that needs BLUETOOTH_CONNECT; without it Android
+    // throws inside the engine and the app closes as the call is answered.
+    "android.permission.BLUETOOTH",
+    "android.permission.BLUETOOTH_CONNECT",
+    // Lets the member allow call alerts to keep running while the phone sleeps.
+    "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
   ]);
   return withAndroidManifest(config, (value) => {
     const application = value.modResults.manifest.application?.[0];

@@ -1,4 +1,5 @@
 import { fetchZegoCallToken, normalizeCallNetworkQuality, type CallNetworkQuality } from "@/data/zego";
+import { callBluetoothPermissions } from "@/data/android-incoming-calls";
 import { useAuth } from "@/data/auth";
 import React, { useEffect, useRef, useState } from "react";
 import {
@@ -109,9 +110,13 @@ export function ZegoMedia({
         if (Platform.OS === "android") {
           const required = [PermissionsAndroid.PERMISSIONS.RECORD_AUDIO];
           if (video) required.push(PermissionsAndroid.PERMISSIONS.CAMERA);
-          const granted = await PermissionsAndroid.requestMultiple(required);
+          const bluetooth = callBluetoothPermissions();
+          const granted = await PermissionsAndroid.requestMultiple([...required, ...bluetooth]);
           if (required.some((permission) => granted[permission] !== PermissionsAndroid.RESULTS.GRANTED))
             throw new Error(video ? "Allow microphone and camera access to join this call." : "Allow microphone access to join this call.");
+          // The call engine reads Bluetooth headsets as it starts, which
+          // needs "Nearby devices". If it was declined the call still goes
+          // ahead: only a connected Bluetooth headset depends on it.
           if (disposed) return;
         }
         onStatus?.(video ? "Getting your camera ready…" : "Getting your microphone ready…");
