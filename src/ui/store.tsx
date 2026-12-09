@@ -322,16 +322,32 @@ function useDemoState() {
     loadedIdentityRef.current = identityKey;
     setIdentityLoading(true);
     let active = true;
+    let finished = false;
+    // Never leave the person on "Loading your account…": if loading takes
+    // too long (very slow network, phone just woke up), show "Try again".
+    const watchdog = setTimeout(() => {
+      if (!active || finished) return;
+      console.warn("Loading the account took too long.");
+      setIdentityLoadError(true);
+      setIdentityLoading(false);
+    }, 25000);
     void refreshUserData()
       .catch((error) => {
         if (active)
         console.error("Failed to load authenticated user data:", error);
       })
       .finally(() => {
+        finished = true;
+        clearTimeout(watchdog);
         if (active) setIdentityLoading(false);
       });
     return () => {
       active = false;
+      clearTimeout(watchdog);
+      // An interrupted load must run again next time instead of being
+      // treated as done (that left the app stuck on the loading screen).
+      if (!finished && loadedIdentityRef.current === identityKey)
+        loadedIdentityRef.current = null;
     };
     // Do not depend on refreshUserData here. That callback correctly depends on
     // workspace setters, whose identities can change when the workspace
@@ -607,7 +623,8 @@ function useDemoState() {
     platformMetrics: platform.platformMetrics,
     refreshPlatformData: platform.refreshPlatformData,
     refreshUserData,
-    identityLoading,
+    // No account means nothing is loading, even if a load was interrupted.
+    identityLoading: identityLoading && !!identityKey,
     identityLoadError,
     accountLocked,
     retryIdentityLoad,

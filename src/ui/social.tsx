@@ -48,6 +48,7 @@ import {
 import { useLanguage } from "./language";
 import { coins, defaultFacets, formatTalkDuration, people, personFor, useDemo } from "./store";
 import { colors as c , brandGradient, space } from "./theme";
+import { GradientFill, gradients } from "./gradient";
 
 const formatCallTime = formatTalkDuration;
 const formatRupees = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -433,6 +434,7 @@ function HostJourneyHome() {
   return (
     <Shell tab="Dashboard">
       <Card style={[{ borderWidth: 0, gap: 14, overflow: "hidden" }, brandGradient(true)] as never}>
+        <GradientFill spec={gradients.brandDark} />
         <Row style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
           <View style={{ backgroundColor: c.champagne, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 }}>
             <T mono size={10} bold color={c.deep}>HOST DASHBOARD</T>

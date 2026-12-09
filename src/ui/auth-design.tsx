@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AasaiTalkMark, Button, Icon, type IconName, T, useLayout } from "./components";
+import { GradientFill, gradients } from "./gradient";
 import { useLanguage } from "./language";
 import { brandGradient, colors as c, elevation, fonts, radius, space } from "./theme";
 
@@ -146,6 +147,7 @@ function BrandPanel({ split, compact, rounded = false }: { split: boolean; compa
             : { paddingTop: inset.top + (compact ? 16 : 28), paddingBottom: compact ? 52 : 68 },
       ]}
     >
+      <GradientFill spec={gradients.brand} style={rounded && !split ? { borderRadius: 28 } : null} />
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
         <AasaiTalkMark size={split ? 44 : 36} />
         <T variant="headline" color="#fff">Aasai Talk</T>

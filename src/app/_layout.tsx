@@ -457,6 +457,15 @@ function AppNavigator() {
     };
   }, [authenticated, loading]);
   useEffect(() => {
+    // Send the report of an earlier crash as soon as the person is signed
+    // in, without waiting for the account to load: a crash while loading
+    // must be reported too.
+    if (Platform.OS !== "android" || loading || !authenticated || !demoPhone) return;
+    void getIdentityToken()
+      .then((token) => uploadLastCrashReport(token))
+      .catch(() => undefined);
+  }, [authenticated, demoPhone, getIdentityToken, loading]);
+  useEffect(() => {
     // Register every signed-in Android device for background call alerts, so
     // a host's phone rings even when Aasai Talk is closed. Runs on each app
     // start to keep the device token current on the server.
@@ -471,9 +480,6 @@ function AppNavigator() {
       return;
     void getIdentityToken()
       .then(async (token) => {
-        // Send the report of any earlier crash first: it must not depend on
-        // call-alert registration succeeding.
-        await uploadLastCrashReport(token).catch(() => undefined);
         await ensureAndroidCallAlerts(token).catch((error: unknown) =>
           console.warn("Unable to register Android call alerts:", error),
         );
@@ -489,7 +495,10 @@ function AppNavigator() {
       });
   }, [authenticated, demoPhone, getIdentityToken, identityLoadError, identityLoading, loading]);
   useEffect(() => {
-    if (loading || !authenticated || !demoPhone) return;
+    // Wait until the account is loaded: before that the app's screens are
+    // not shown yet, so opening the call screen would be lost. The first
+    // check right after loading still finds a call that is already ringing.
+    if (loading || identityLoading || !authenticated || !demoPhone) return;
     const acknowledgeVisibleCall = () => {
       const visible = Platform.OS === "web" ? document.visibilityState === "visible" : AppState.currentState === "active";
       if (!visible || !incomingSessionRef.current) return;
@@ -540,7 +549,7 @@ function AppNavigator() {
         void stopCallSound(incomingSoundKeyRef.current);
       incomingSoundKeyRef.current = "";
     };
-  }, [demoPhone, loading, authenticated, getIdentityToken]);
+  }, [demoPhone, loading, identityLoading, authenticated, getIdentityToken]);
   useEffect(() => {
     if (
       Platform.OS !== "android" ||

@@ -1,5 +1,6 @@
 import { fetchZegoCallToken, normalizeCallNetworkQuality, type CallNetworkQuality } from "@/data/zego";
-import { callBluetoothPermissions } from "@/data/android-incoming-calls";
+import { callBluetoothPermissions, setAndroidCallUiSpeaker } from "@/data/android-incoming-calls";
+import { resetNativeCallAudio, setNativeCallSpeaker } from "@/data/call-sounds";
 import { useAuth } from "@/data/auth";
 import React, { useEffect, useRef, useState } from "react";
 import {
@@ -141,7 +142,33 @@ export function ZegoMedia({
         const activeEngine = engine;
         let publishing = false;
         let playing = false;
-        const reportConnection = () => onStatus(publishing && playing ? "Connected" : "Waiting for the other participant…");
+        let routedWhileLive = false;
+        // Sends sound to the loudspeaker or earpiece. Runs in order with the
+        // speaker button's changes, and through Android directly as well:
+        // the call engine alone cannot leave Bluetooth earbuds.
+        const applyAudioRoute = () => {
+          const operation = audioRouteQueue.current.then(async () => {
+            if (engineRef.current !== activeEngine) return;
+            await activeEngine.setAudioRouteToSpeaker(controls.current.speaker);
+            await setNativeCallSpeaker(controls.current.speaker);
+            await setAndroidCallUiSpeaker(sessionId, controls.current.speaker);
+            if (__DEV__)
+              console.info("[RTC] audio route", await activeEngine.getAudioRouteType());
+          }).catch((error) => {
+            console.warn("[RTC] unable to set the audio route", error);
+          });
+          audioRouteQueue.current = operation;
+          return operation;
+        };
+        const reportConnection = () => {
+          // The engine picks its own output when sound starts flowing, so
+          // apply the person's choice again once both directions are live.
+          if (publishing && playing && !routedWhileLive) {
+            routedWhileLive = true;
+            void applyAudioRoute();
+          }
+          onStatus(publishing && playing ? "Connected" : "Waiting for the other participant…");
+        };
         activeEngine.on("publisherStateUpdate", (_stream, state, errorCode) => {
           if (disposed) return;
           console.info("[RTC] publisher state", state, "code", errorCode);
@@ -236,16 +263,7 @@ export function ZegoMedia({
           onError?.("The call could not connect.");
           return;
         }
-        const initialRoute = audioRouteQueue.current.then(async () => {
-          if (engineRef.current !== activeEngine) return;
-          await activeEngine.setAudioRouteToSpeaker(controls.current.speaker);
-          if (__DEV__)
-            console.info("[RTC] audio route", await activeEngine.getAudioRouteType());
-        }).catch((error) => {
-          console.warn("[RTC] unable to set initial audio route", error);
-        });
-        audioRouteQueue.current = initialRoute;
-        await initialRoute;
+        await applyAudioRoute();
         onStatus?.("Joining call…");
         const channel: ZegoPublishChannel | undefined = undefined;
         if (video) {
@@ -257,6 +275,7 @@ export function ZegoMedia({
         }
         await activeEngine.startPublishingStream(`aasai_${auth.userId}`, channel, undefined);
         publishedRef.current = true;
+        void applyAudioRoute();
         reportConnection();
       } catch (error) {
         if (!disposed)
@@ -274,6 +293,7 @@ export function ZegoMedia({
           if (publishedRef.current) await engine.stopPublishingStream(undefined);
           if (roomRef.current) await engine.logoutRoom(roomRef.current);
           await zego.default.destroyEngine();
+          await resetNativeCallAudio();
         } catch (error) {
           console.warn("Failed to clean up ZEGOCLOUD media:", error);
         } finally {
@@ -292,13 +312,15 @@ export function ZegoMedia({
     const operation = audioRouteQueue.current.then(async () => {
       if (engineRef.current !== engine) return;
       await engine.setAudioRouteToSpeaker(speaker);
+      await setNativeCallSpeaker(speaker);
+      await setAndroidCallUiSpeaker(sessionId, speaker);
       if (__DEV__)
         console.info("[RTC] audio route", await engine.getAudioRouteType());
     });
     audioRouteQueue.current = operation.catch((error) => {
       console.warn("[RTC] unable to change audio route", error);
     });
-  }, [speaker]);
+  }, [sessionId, speaker]);
 
   useEffect(() => {
     const engine = engineRef.current;
@@ -316,7 +338,18 @@ export function ZegoMedia({
   useEffect(() => {
     const engine = engineRef.current;
     if (!engine || !video) return;
-    void engine.useFrontCamera(front, undefined).catch((error) => {
+    void (async () => {
+      await engine.useFrontCamera(front, undefined);
+      // Some phones keep showing the previous camera until the preview is
+      // attached again; attaching it again is safe while it is running.
+      const zego = getZegoModule();
+      const tag = findNodeHandle(localRef.current);
+      if (zego && tag && publishedRef.current && engineRef.current === engine)
+        await engine.startPreview(
+          new zego.ZegoView(tag, zego.ZegoViewMode.AspectFill, 0),
+          undefined,
+        );
+    })().catch((error) => {
       console.warn("[RTC] unable to switch camera", error);
       callbacks.current.onCameraSwitchError?.(front, error);
     });

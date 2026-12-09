@@ -66,6 +66,51 @@ function requireSuperAdmin(role: string) {
 function requireRole(role: string, allowed: string[]) { if (!allowed.includes(role)) throw new Error("Your admin role cannot access this workspace."); }
 function requirePage(pages: string[], page: string) { if (!pages.includes(page)) throw new Error("Your administrator access does not include this page."); }
 
+/**
+ * Hosts whose phone can ring with the app closed: an Android device with
+ * call alerts (Pushy), an iPhone (Expo) or a browser push subscription. Same
+ * rule as public.phone_host_is_online, so the portal shows a Host as Online
+ * exactly when members can reach her.
+ */
+async function hostsWithCallAlerts(
+  admin: ReturnType<typeof serviceClient>,
+  phones: string[],
+) {
+  const reachable = new Set<string>();
+  if (!phones.length) return reachable;
+  const [{ data: devices, error: devicesError }, { data: browsers, error: browsersError }] =
+    await Promise.all([
+      admin
+        .from("phone_push_tokens")
+        .select("phone,platform,provider")
+        .in("phone", phones),
+      admin
+        .from("phone_web_push_subscriptions")
+        .select("phone")
+        .in("phone", phones),
+    ]);
+  if (devicesError || browsersError) throw devicesError || browsersError;
+  for (const device of devices || [])
+    if (
+      (device.platform === "android" && device.provider === "pushy") ||
+      (device.platform === "ios" && device.provider === "expo")
+    )
+      reachable.add(device.phone);
+  for (const browser of browsers || []) reachable.add(browser.phone);
+  return reachable;
+}
+
+/** Online for members: accepting calls and reachable right now. */
+function hostReachable(
+  lastSeenAt: string | null | undefined,
+  hasCallAlerts: boolean,
+) {
+  return (
+    hasCallAlerts ||
+    (!!lastSeenAt && Date.parse(lastSeenAt) >= Date.now() - 120000)
+  );
+}
+
 async function listAdminAccounts(admin: ReturnType<typeof serviceClient>) {
   const [{ data: users, error: usersError }, { data: roles, error: rolesError }] = await Promise.all([
     admin.auth.admin.listUsers({ page: 1, perPage: 1000 }),
@@ -496,6 +541,7 @@ Deno.serve(async (request) => {
             .in("phone", callerPhones)
           : { data: [], error: null };
       if (callersPresenceError) throw callersPresenceError;
+      const callAlertPhones = await hostsWithCallAlerts(admin, phones);
 
       const applicationsByPhone = new Map(
         (applications || []).map((application) => [application.phone, application]),
@@ -576,9 +622,11 @@ Deno.serve(async (request) => {
             accepting_calls: hostPresence?.accepting_calls === true,
             accepting_audio_calls: hostPresence?.accepting_audio_calls ?? true,
             accepting_video_calls: hostPresence?.accepting_video_calls ?? true,
+            call_alerts_ready: callAlertPhones.has(profile.phone),
             is_online:
               application?.status === "approved" &&
               hostPresence?.accepting_calls === true &&
+              hostReachable(lastSeenAt, callAlertPhones.has(profile.phone)) &&
               (!accountStatus || accountStatus === "active"),
             is_in_call: activeCall?.status === "connected" && callPresenceFresh,
             call_status_unconfirmed:
@@ -1257,6 +1305,7 @@ Deno.serve(async (request) => {
 
       const memberOnlineThreshold = Date.now() - 60000;
       const callPresenceThreshold = Date.now() - 300000;
+      const callAlertPhones = await hostsWithCallAlerts(admin, [...approvedHosts]);
       return reply({
         items: (profiles || []).map((profile) => {
           const isHost = approvedHosts.has(profile.phone);
@@ -1287,6 +1336,7 @@ Deno.serve(async (request) => {
             last_seen_at: lastSeenAt,
             is_online: isHost
               ? hostPresenceByPhone.get(profile.phone)?.accepting_calls === true &&
+                hostReachable(lastSeenAt, callAlertPhones.has(profile.phone)) &&
                 (!accountStatus || accountStatus === "active")
               : !!lastSeenAt &&
                 Date.parse(lastSeenAt) >= memberOnlineThreshold &&

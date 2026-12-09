@@ -1,5 +1,5 @@
 import { AppState, Platform } from "react-native";
-import { supabase } from "./supabase";
+import { supabase, withSupabaseRequestTimeout } from "./supabase";
 
 const INCOMING_CALL_POLL_VISIBLE_MS = 1500;
 const INCOMING_CALL_POLL_BACKGROUND_MS = 4000;
@@ -199,10 +199,14 @@ export async function fetchPhoneCallState(
   sessionId: string,
   phone: string,
 ): Promise<PhoneCallState> {
-  const { data, error } = await supabase.rpc("get_phone_call_state", {
-    input_session_id: sessionId,
-    input_phone: phone,
-  });
+  const { data, error } = await withSupabaseRequestTimeout((signal) =>
+    supabase
+      .rpc("get_phone_call_state", {
+        input_session_id: sessionId,
+        input_phone: phone,
+      })
+      .abortSignal(signal),
+  );
   if (error) throw new Error(error.message);
   if (!data || typeof data !== "object") throw new Error("Invalid call state.");
   const row = data as Record<string, unknown>;
@@ -518,9 +522,12 @@ export function subscribeToIncomingCalls(
     if (polling) return schedule();
     polling = true;
     try {
-      const { data, error } = await supabase.rpc("get_incoming_phone_call", {
-        input_phone: phone,
-      });
+      // A request that never answers must not stop incoming-call checks.
+      const { data, error } = await withSupabaseRequestTimeout((signal) =>
+        supabase
+          .rpc("get_incoming_phone_call", { input_phone: phone })
+          .abortSignal(signal),
+      );
       if (error) console.error("Failed to poll incoming calls:", error);
       else notify(data);
     } catch (error) {

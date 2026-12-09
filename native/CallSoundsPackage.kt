@@ -68,8 +68,6 @@ class CallSoundsModule(private val context: ReactApplicationContext) : ReactCont
   private var owner: String? = null
   private var tone: ToneGenerator? = null
   private var ringtone: Ringtone? = null
-  private var savedMode: Int? = null
-  private var savedSpeaker = false
   private var focus: AudioFocusRequest? = null
   private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
     if (change < 0) handler.post { stopInternal() }
@@ -196,12 +194,6 @@ class CallSoundsModule(private val context: ReactApplicationContext) : ReactCont
     if (Build.VERSION.SDK_INT >= 26) focus?.let { audio.abandonAudioFocusRequest(it) }
     else audio.abandonAudioFocus(focusListener)
     focus = null
-    savedMode?.let {
-      if (Build.VERSION.SDK_INT >= 31) audio.clearCommunicationDevice()
-      else audio.isSpeakerphoneOn = savedSpeaker
-      audio.mode = it
-    }
-    savedMode = null
     owner = null
   }
 
@@ -255,12 +247,10 @@ class CallSoundsModule(private val context: ReactApplicationContext) : ReactCont
             handler.postDelayed(repeat, 1000)
           }
         } else {
-          savedMode = audio.mode; savedSpeaker = audio.isSpeakerphoneOn
-          audio.mode = AudioManager.MODE_IN_COMMUNICATION
-          if (Build.VERSION.SDK_INT >= 31) {
-            val target = if (speaker) AudioDeviceInfo.TYPE_BUILTIN_SPEAKER else AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
-            audio.availableCommunicationDevices.firstOrNull { it.type == target }?.let { audio.setCommunicationDevice(it) }
-          } else audio.isSpeakerphoneOn = speaker
+          // The caller's ringback must not change the phone's call-audio
+          // mode or output device: it stops exactly when the call engine
+          // starts, and restoring them then undid the call's speaker or
+          // earpiece choice.
           tone = ToneGenerator(AudioManager.STREAM_VOICE_CALL, 70)
           tone?.startTone(ToneGenerator.TONE_SUP_RINGTONE)
         }
@@ -270,6 +260,54 @@ class CallSoundsModule(private val context: ReactApplicationContext) : ReactCont
       } catch (error: Exception) {
         stopInternal(); promise.reject("CALL_SOUND", "Unable to play call sound", error)
       }
+    }
+  }
+
+  /**
+   * Plays call sound on the loudspeaker (on = true) or on the earpiece, or
+   * on a connected headset/Bluetooth earbuds when there is one (on = false).
+   * Works with earbuds connected too, where the call engine's own switch
+   * cannot move sound to the loudspeaker.
+   */
+  @ReactMethod
+  fun setCallSpeaker(on: Boolean, promise: Promise) {
+    handler.post {
+      try {
+        if (Build.VERSION.SDK_INT >= 31) {
+          val devices = audio.availableCommunicationDevices
+          val headset = devices.firstOrNull {
+            it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+              it.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+              it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+              it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+              it.type == AudioDeviceInfo.TYPE_USB_HEADSET
+          }
+          val target = if (on) devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+            else headset ?: devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
+          if (target != null) audio.setCommunicationDevice(target) else audio.clearCommunicationDevice()
+        } else {
+          @Suppress("DEPRECATION")
+          audio.isSpeakerphoneOn = on
+        }
+        promise.resolve(true)
+      } catch (error: Exception) {
+        promise.resolve(false)
+      }
+    }
+  }
+
+  /** Gives the output device choice back to the system after a call. */
+  @ReactMethod
+  fun resetCallAudio(promise: Promise) {
+    handler.post {
+      try {
+        if (Build.VERSION.SDK_INT >= 31) audio.clearCommunicationDevice()
+        else {
+          @Suppress("DEPRECATION")
+          audio.isSpeakerphoneOn = false
+        }
+      } catch (_: Exception) {}
+      promise.resolve(null)
     }
   }
 

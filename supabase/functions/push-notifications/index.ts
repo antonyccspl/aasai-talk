@@ -740,6 +740,12 @@ Deno.serve(async (request) => {
           title,
           message,
         }, ttl, async (detail) => {
+          // The app was uninstalled or the device reset: forget the token so
+          // the Host is no longer shown as reachable with the app closed. It
+          // is registered again automatically at the next sign-in.
+          if (detail.code === "TOKEN_NOT_REGISTERED")
+            await admin.from("phone_push_tokens").delete()
+              .eq("provider", "pushy").eq("push_token", push_token);
           await admin.from("app_diagnostic_events").insert({
             kind: "push_failure",
             phone: recipientPhone,

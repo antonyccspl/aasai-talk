@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Animated, Image, Platform, Pressable, StyleSheet, View, type ViewStyle } from "react-native";
 import { Avatar, haptic, Icon, type IconName, T } from "./components";
-import { colors as c, cssGradient } from "./theme";
+import { colors as c } from "./theme";
+import { GradientFill, gradients } from "./gradient";
 
 type StagePerson = { id: string; name: string; photo?: string; color?: string };
 
@@ -161,9 +162,9 @@ export function CallTopBar({
           alignItems: "center",
           gap: 10,
         },
-        cssGradient("linear-gradient(180deg, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0) 100%)"),
       ]}
     >
+      <GradientFill spec={gradients.callTopShade} />
       {showPerson ? (
         <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 10 }}>
           <View style={{ borderRadius: 22, borderWidth: 2, borderColor: "rgba(255,255,255,0.6)" }}>
@@ -270,12 +271,7 @@ export function AudioCallStage({
           ]}
         />
       ) : null}
-      <View
-        style={[
-          StyleSheet.absoluteFill,
-          cssGradient("linear-gradient(180deg, rgba(40,18,33,0.72) 0%, rgba(18,10,16,0.9) 55%, #0c080b 100%)"),
-        ]}
-      />
+      <GradientFill spec={gradients.audioCallBackdrop} />
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 24, paddingTop: 70, paddingBottom: 150, gap: 18 }}>
         <View style={{ width: avatarSize + 96, height: avatarSize + 96, alignItems: "center", justifyContent: "center" }}>
           <Animated.View style={ring(96, 0.35, 0.9)} />

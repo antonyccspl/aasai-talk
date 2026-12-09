@@ -68,6 +68,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [demoPhone, setDemoPhone] = useState<string | null>(null);
   const [demoProfileComplete, setDemoProfileComplete] = useState(false);
   const [loading, setLoading] = useState(true);
+  // Bumped each time a phone identity is (re)applied, so the profile-state
+  // check below always runs again and clears `loading`. Without it, a session
+  // that blinked out and back in the same moment set `loading` with nothing
+  // left to clear it.
+  const [identityEpoch, setIdentityEpoch] = useState(0);
   const activePhoneRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -96,7 +101,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setSession(nextSession);
       setAuthenticated(true);
       setDemoPhone(phone);
-      if (phoneChanged) setLoading(true);
+      if (phoneChanged) {
+        setLoading(true);
+        setIdentityEpoch((value) => value + 1);
+      }
     };
 
     const {
@@ -149,7 +157,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       active = false;
     };
-  }, [demoPhone]);
+  }, [demoPhone, identityEpoch]);
 
   const sendOtp = async (phone: string) => {
     const normalizedPhone = normalizeIndianMobile(phone);

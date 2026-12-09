@@ -170,6 +170,28 @@ export async function showAndroidIncomingCallUi(
   return true;
 }
 
+/**
+ * A call answered on Android's own call screen has its sound routed by
+ * Android's phone service, which overrides the app. Ask it for the
+ * loudspeaker, or for earbuds/headset/earpiece when the speaker is off.
+ */
+export async function setAndroidCallUiSpeaker(callId: string, on: boolean) {
+  if (Platform.OS !== "android" || !answeredCalls.has(callId)) return;
+  const callKeep = callKeepModule().default;
+  try {
+    let route = on ? "Speaker" : "Phone";
+    if (!on) {
+      const routes = await callKeep.getAudioRoutes().catch(() => []);
+      const names = routes.map((item) => String(item?.type ?? item?.name ?? ""));
+      if (names.includes("Bluetooth")) route = "Bluetooth";
+      else if (names.includes("Headset")) route = "Headset";
+    }
+    await callKeep.setAudioRoute(callId, route);
+  } catch (error) {
+    console.warn("Unable to change the Android call sound output:", error);
+  }
+}
+
 export function endAndroidCallUi(uuid: string) {
   if (Platform.OS !== "android" || !callUuidPattern.test(uuid)) return;
   callKeepModule().default.endCall(uuid);

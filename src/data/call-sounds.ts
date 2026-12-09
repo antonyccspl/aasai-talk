@@ -7,6 +7,8 @@ type CallSounds = {
   cancelIncomingCall?(callId: string): Promise<void>;
   isIgnoringBatteryOptimizations?(): Promise<boolean>;
   requestIgnoreBatteryOptimizations?(): Promise<boolean>;
+  setCallSpeaker?(on: boolean): Promise<boolean>;
+  resetCallAudio?(): Promise<void>;
 };
 type BrowserCallSound = {
   context: AudioContext;
@@ -185,6 +187,22 @@ export async function showNativeIncomingCall(callId: string, title: string, body
 export async function cancelNativeIncomingCall(callId: string) {
   if (Platform.OS !== "android" || !native?.cancelIncomingCall) return;
   await native.cancelIncomingCall(callId).catch(() => undefined);
+}
+
+/**
+ * Android: sends call sound to the loudspeaker, or to the earpiece (or
+ * connected earbuds) when off. Applied on top of the call engine's own
+ * routing, which cannot leave Bluetooth earbuds for the loudspeaker.
+ */
+export async function setNativeCallSpeaker(on: boolean) {
+  if (Platform.OS !== "android" || !native?.setCallSpeaker) return;
+  await native.setCallSpeaker(on).catch(() => undefined);
+}
+
+/** Android: lets the system choose the sound output again after a call. */
+export async function resetNativeCallAudio() {
+  if (Platform.OS !== "android" || !native?.resetCallAudio) return;
+  await native.resetCallAudio().catch(() => undefined);
 }
 
 /** Android: true when battery saver will not pause call alerts. */

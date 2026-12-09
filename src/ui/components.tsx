@@ -35,6 +35,7 @@ import {
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { BrandGradient } from "./brand-gradient";
+import { GradientFill, gradients } from "./gradient";
 import { useLanguage } from "./language";
 import {
   coins,
@@ -48,7 +49,6 @@ import {
 import {
   breakpoints,
   colors as c,
-  cssGradient,
   elevation,
   feedback,
   type FeedbackTone,
@@ -1070,15 +1070,7 @@ export function UserCard({ person, grid = false }: { person: Person; grid?: bool
             <T bold size={56} color="rgba(255,255,255,0.4)">{initialsOf(person.name)}</T>
           </View>
         )}
-        <View
-          pointerEvents="none"
-          style={[
-            StyleSheet.absoluteFill,
-            (Platform.OS === "web"
-              ? { backgroundImage: "linear-gradient(180deg, rgba(0,0,0,0) 45%, rgba(18,8,14,0.82) 100%)" }
-              : { experimental_backgroundImage: "linear-gradient(180deg, rgba(0,0,0,0) 45%, rgba(18,8,14,0.82) 100%)" }) as ViewStyle,
-          ]}
-        />
+        <GradientFill spec={gradients.photoShade} />
         <View style={{ position: "absolute", top: 12, left: 12 }}>
           <StatusPill status={effectiveStatus} onPhoto />
         </View>
@@ -1608,10 +1600,11 @@ export function Shell({
         <View
           style={
             fullscreen
-              ? [s.immersiveFooter, cssGradient("linear-gradient(0deg, rgba(0,0,0,0.78) 0%, rgba(0,0,0,0.45) 60%, rgba(0,0,0,0) 100%)"), { paddingBottom: Math.max(insets.bottom, space.lg) }]
+              ? [s.immersiveFooter, { paddingBottom: Math.max(insets.bottom, space.lg) }]
               : [s.footer, { paddingBottom: Math.max(insets.bottom, space.lg) }]
           }
         >
+          {fullscreen && <GradientFill spec={gradients.callFooterShade} />}
           <View style={[s.centered, { maxWidth: fullscreen ? undefined : contentMaxWidth }]}>{footer}</View>
         </View>
       )}
