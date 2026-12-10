@@ -678,7 +678,7 @@ Deno.serve(async (request) => {
       if (!/^[A-Za-z0-9_]{3,20}$/.test(username)) throw new Error("Use a username with 3–20 letters, numbers, or underscores.");
       if (!isAdultDateOfBirth(dateOfBirth)) throw new Error("The Host must be at least 18 years old. Check the date of birth.");
       if (city.length < 2 || city.length > 80) throw new Error("Enter a city between 2 and 80 characters.");
-      if (bio.length < 12 || bio.length > 500) throw new Error("Enter a Host bio between 12 and 500 characters.");
+      if (bio.length > 500) throw new Error("Keep the Host bio to 500 characters or fewer.");
       if (languages.length < 1 || interests.length < 1) throw new Error("Select at least one language and one interest.");
       if ((!audio && !video) || (acceptingAudioCalls && !audio) || (acceptingVideoCalls && !video))
         throw new Error("Choose valid Host call capabilities and preferences.");
