@@ -1504,6 +1504,32 @@ Deno.serve(async (request) => {
       return reply({ ok: true, files_removed: filesRemoved, logins_removed: authUserIds.length });
     }
     if (action === "set_user_status") { requireRole(role,["super_admin","moderator"]); requirePage(pages,"Users"); const phone=typeof body.phone === "string"?body.phone:""; const status=typeof body.status === "string"?body.status:""; if(!phone||!["active","suspended","inactive","archived"].includes(status))throw new Error("Invalid user status."); const {error}=await admin.from("phone_user_admin_status").upsert({phone,status,reason:typeof body.reason === "string"?body.reason:null,updated_by:user.id,updated_at:new Date().toISOString(),archived_at:status==="archived"?new Date().toISOString():null},{onConflict:"phone"});if(error)throw error;await admin.from("admin_audit_logs").insert({admin_user_id:user.id,action:"user_status_changed",entity_type:"phone_user",entity_id:phone,after_state:{status}});return reply({ok:true}); }
+    if (action === "update_member_details") {
+      requireSuperAdmin(role);
+      requirePage(pages, "Users");
+      const phone = typeof body.phone === "string" ? body.phone.trim() : "";
+      const clean = (value: unknown) => typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
+      const profile = {
+        display_name: clean(body.display_name),
+        username: typeof body.username === "string" ? body.username.trim() : "",
+        gender: body.gender === "Male" || body.gender === "Female" ? body.gender : "",
+        date_of_birth: typeof body.date_of_birth === "string" ? body.date_of_birth : "",
+        city: clean(body.city),
+        bio: typeof body.bio === "string" ? body.bio.trim() : "",
+        languages: asStringArray(body.languages, 4, "languages"),
+        interests: asStringArray(body.interests, 6, "interests"),
+      };
+      if (!/^\+91\d{10}$/.test(phone)) throw new Error("Choose a valid member.");
+      if (!profile.gender) throw new Error("Choose Male or Female.");
+      if (!isAdultDateOfBirth(profile.date_of_birth)) throw new Error("The member must be at least 18 years old. Check the date of birth.");
+      const { data: result, error } = await admin.rpc("admin_update_member_details", {
+        input_phone: phone,
+        input_profile: profile,
+        input_admin_user_id: user.id,
+      });
+      if (error) throw new Error(error.message || "Unable to update the member.");
+      return reply({ ok: true, gender_changed: result?.gender_changed === true });
+    }
     if (action === "list_safety") {
       requireRole(role, ["super_admin", "moderator"]);
       requirePage(pages, "Reports");
