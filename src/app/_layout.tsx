@@ -28,6 +28,7 @@ import { SampleWorkspaceProvider } from "@/data/sample-workspace";
 import { fetchPhoneWalletBalance } from "@/data/wallet";
 import { LanguageProvider } from "@/ui/language";
 import { DemoProvider, people, useDemo } from "@/ui/store";
+import { CallFeedbackPrompt } from "@/ui/call-feedback";
 import { UpdateRequiredGate } from "@/ui/components";
 import { colors, elevation, fonts, radius } from "@/ui/theme";
 import { GradientFill, gradients } from "@/ui/gradient";
@@ -737,6 +738,7 @@ function AppNavigator() {
         }}
       />
       <IncomingMessageBanner />
+      <CallFeedbackPrompt />
     </View>
   );
 }

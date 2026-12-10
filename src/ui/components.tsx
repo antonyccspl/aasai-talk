@@ -1,7 +1,7 @@
 import { useAuth } from "@/data/auth";
 import { prepareCallAudio } from "@/data/call-sounds";
 import { openAppDownload, useAppUpdate } from "@/data/app-release";
-import { formatLastSeen } from "@/data/directory";
+import { formatLastSeen, formatUsualHours } from "@/data/directory";
 import { fixAndroidCallAlerts, getAndroidCallAlertStatus, type AndroidCallAlertStatus } from "@/data/push-notifications";
 import {
   fetchHostCallAvailability,
@@ -1092,8 +1092,14 @@ export function UserCard({ person, grid = false }: { person: Person; grid?: bool
             <T size={12.5} color={c.overlayText} numberOfLines={1}>
               {[person.city, ...person.languages].filter(Boolean).join(" · ")}
             </T>
+            {person.ratingAvg ? (
+              <T size={12} bold color="#ffffff">★ {person.ratingAvg.toFixed(1)} <T size={11} color={c.overlayText}>({person.ratingCount})</T></T>
+            ) : null}
             {!available && person.lastSeenAt ? (
               <T size={11} color={c.overlayText}>Last seen {formatLastSeen(person.lastSeenAt)}</T>
+            ) : null}
+            {!available && formatUsualHours(person.usualOnlineStart, person.usualOnlineEnd) ? (
+              <T size={11} color={c.overlayText}>{formatUsualHours(person.usualOnlineStart, person.usualOnlineEnd)}</T>
             ) : null}
           </View>
           {callTypes.length ? (
@@ -1124,12 +1130,18 @@ export function UserCard({ person, grid = false }: { person: Person; grid?: bool
             <T size={12.5} color={c.secondary} numberOfLines={1}>
               {[person.city, ...person.languages].filter(Boolean).join(" · ")}
             </T>
-            <Row style={{ gap: space.sm }}>
+            <Row style={{ gap: space.sm, flexWrap: "wrap" }}>
               <StatusPill status={effectiveStatus} />
+              {person.ratingAvg ? (
+                <T size={12} bold color={c.text}>★ {person.ratingAvg.toFixed(1)} <T size={11} color={c.muted}>({person.ratingCount})</T></T>
+              ) : null}
               {!available && person.lastSeenAt ? (
                 <T size={11} color={c.muted}>Last seen {formatLastSeen(person.lastSeenAt)}</T>
               ) : null}
             </Row>
+            {!available && formatUsualHours(person.usualOnlineStart, person.usualOnlineEnd) ? (
+              <T size={11} color={c.muted}>{formatUsualHours(person.usualOnlineStart, person.usualOnlineEnd)}</T>
+            ) : null}
           </View>
         </Row>
       </Pressable>

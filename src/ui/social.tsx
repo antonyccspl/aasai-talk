@@ -1,20 +1,29 @@
 import { useAuth } from "@/data/auth";
 import { fetchPhoneConversations, fetchPhoneMessages, markPhoneConversationRead, sendPhoneMessage, subscribeToAllPhoneMessages, subscribeToPhoneMessages, type PhoneMessage } from "@/data/chat";
-import { appIsVisible } from "@/data/call-sessions";
+import { appIsVisible, fetchPhoneCallHistory } from "@/data/call-sessions";
 import { callCoinsPerMinute, callDiamondsPerMinute, callHeartsLabel, MESSAGE_COINS } from "@/data/pricing";
-import { fetchPhoneHostDashboard, type HostDashboard } from "@/data/host-dashboard";
+import {
+  fetchHostEarningsSummary,
+  fetchHostRating,
+  fetchHostUsualHours,
+  fetchPhoneHostDashboard,
+  saveHostUsualHours,
+  type HostDashboard,
+  type HostEarningsSummary,
+} from "@/data/host-dashboard";
 import {
   fetchHostMaleMembers,
   type HostMaleMember,
 } from "@/data/host-members";
 import { fetchHostPresenceSettings } from "@/data/host-presence";
+import { formatClockMinutes, formatUsualHours } from "@/data/directory";
 import { fetchHostOnlineAlerts, setHostOnlineAlert } from "@/data/host-online-alerts";
 import { profileLanguages } from "@/data/profile-options";
 import { sendPushEvent } from "@/data/push-notifications";
 import { usePhoneHostCallCapabilities } from "@/hooks/use-phone-host-call-capabilities";
 import { router, useFocusEffect } from "expo-router";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
-import { Animated, Image, Platform, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from "react-native";
+import { Animated, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from "react-native";
 import { useRefreshPeople } from '../data/sample-workspace';
 import {
   Avatar,
@@ -355,6 +364,7 @@ function HostDashboardHome() {
         <StatTile icon="phone-missed" label="Missed / declined" value={dashboard ? String(dashboard.missed_calls) : "—"} />
         <StatTile icon="radio" label="Live now" value={dashboard ? String(dashboard.active_calls) : "—"} />
       </Grid>
+      <HostEarningsOverview />
       <Section title="All time" />
       <Grid minItemWidth={150} maxColumns={4} gap={12}>
         <StatTile icon="phone" label="Total calls" value={dashboard ? String(dashboard.total_calls) : "—"} />
@@ -366,6 +376,7 @@ function HostDashboardHome() {
         <Setting title="Earnings & withdrawals" detail="Payout details and history" icon="credit-card" onPress={() => go("/host/withdraw")} />
         <Setting title="Call availability" detail="Choose audio and video calls" icon="phone" onPress={() => go("/profile/availability")} />
         <Setting title="Host status" detail="Application and verification" icon="settings" onPress={() => go("/host/status")} />
+        <UsualHoursSetting />
       </SettingsGroup>
       <Section title="Recent activity" action="View calls" onPress={() => go("/calls")} />
       {dashboard?.recent_calls.length ? (
@@ -388,6 +399,176 @@ function HostDashboardHome() {
       ) : null}
       {dashboard && !dashboard.recent_calls.length && <Empty icon="phone" title="No calls yet" message="Your completed and missed call activity will appear here." />}
     </Shell>
+  );
+}
+
+const shortDay = (date: string) =>
+  new Date(`${date}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+
+/** This week, this month, the Host's rating, and a 14-day earnings chart. */
+function HostEarningsOverview() {
+  const auth = useAuth();
+  const [summary, setSummary] = useState<HostEarningsSummary | null>(null);
+  const [rating, setRating] = useState<{ rating_avg: number | null; rating_count: number } | null>(null);
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      if (!auth.demoPhone) return;
+      let focused = true;
+      const load = () => {
+        void fetchHostEarningsSummary(auth.demoPhone!)
+          .then((data) => focused && setSummary(data))
+          .catch(() => undefined);
+        void fetchHostRating(auth.demoPhone!)
+          .then((data) => focused && setRating(data))
+          .catch(() => undefined);
+      };
+      load();
+      const interval = setInterval(load, 60000);
+      return () => {
+        focused = false;
+        clearInterval(interval);
+      };
+    }, [auth.demoPhone]),
+  );
+  const money = (paise?: number) => (summary && paise !== undefined ? formatRupees(paise) : "—");
+  const days = summary?.days ?? [];
+  const peak = Math.max(1, ...days.map((day) => day.earnings_paise));
+  const shown = days.find((day) => day.date === selectedDay) ?? days[days.length - 1];
+  const withdrawal = summary?.latest_withdrawal;
+  const payoutText = summary && summary.pending_payout_paise > 0
+    ? `${formatRupees(summary.pending_payout_paise)} is being paid out${withdrawal?.review_due_at ? ` · expected by ${new Date(withdrawal.review_due_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}` : ""}`
+    : "";
+  return (
+    <>
+      <Section title="Earnings" />
+      <Grid minItemWidth={150} maxColumns={3} gap={12}>
+        <StatTile icon="calendar" label="This week" value={money(summary?.week_paise)} detail="Since Monday" accent />
+        <StatTile icon="bar-chart-2" label="This month" value={money(summary?.month_paise)} />
+        <StatTile
+          icon="star"
+          label="Your rating"
+          value={rating?.rating_avg ? `★ ${rating.rating_avg.toFixed(1)}` : "—"}
+          detail={rating ? (rating.rating_avg ? `From ${rating.rating_count} ratings (last 6 months)` : `Shown after 5 ratings · ${rating.rating_count} so far`) : "Loading…"}
+        />
+      </Grid>
+      {days.length ? (
+        <Card style={{ gap: space.sm }}>
+          <Row style={{ justifyContent: "space-between", alignItems: "baseline" }}>
+            <T variant="label" color={c.secondary}>LAST 14 DAYS</T>
+            {shown ? (
+              <T size={12.5} color={c.secondary}>
+                {shortDay(shown.date)} · <T size={12.5} bold color={c.text}>{formatRupees(shown.earnings_paise)}</T> · {shown.calls} call{shown.calls === 1 ? "" : "s"}
+              </T>
+            ) : null}
+          </Row>
+          <View
+            accessibilityLabel={`Earnings for the last 14 days. Highest ${formatRupees(peak)}.`}
+            style={{ flexDirection: "row", alignItems: "flex-end", height: 120, gap: 2 }}
+          >
+            {days.map((day) => {
+              const active = shown?.date === day.date;
+              const height = day.earnings_paise > 0 ? Math.max(4, Math.round((day.earnings_paise / peak) * 116)) : 2;
+              return (
+                <Pressable
+                  key={day.date}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${shortDay(day.date)}: ${formatRupees(day.earnings_paise)}, ${day.calls} calls`}
+                  onPress={() => setSelectedDay(day.date)}
+                  style={{ flex: 1, height: "100%", justifyContent: "flex-end" }}
+                >
+                  <View
+                    style={{
+                      height,
+                      borderTopLeftRadius: 4,
+                      borderTopRightRadius: 4,
+                      backgroundColor: day.earnings_paise > 0 ? c.mint : c.high,
+                      opacity: day.earnings_paise > 0 && !active ? 0.55 : 1,
+                    }}
+                  />
+                </Pressable>
+              );
+            })}
+          </View>
+          <Row style={{ justifyContent: "space-between" }}>
+            <T size={11} color={c.muted}>{shortDay(days[0].date)}</T>
+            <T size={11} color={c.muted}>Today</T>
+          </Row>
+        </Card>
+      ) : null}
+      {payoutText ? <Notice tone="info" title="Payout in progress">{payoutText}</Notice> : null}
+    </>
+  );
+}
+
+const HOUR_STEP = 30;
+const stepMinutes = (value: number, delta: number) => (value + delta + 1440) % 1440;
+
+/** Hosts tell members when they're usually online (India time). */
+function UsualHoursSetting() {
+  const auth = useAuth();
+  const [hours, setHours] = useState<{ start: number | null; end: number | null } | null>(null);
+  const [editing, setEditing] = useState<{ start: number; end: number } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!auth.demoPhone) return;
+    void fetchHostUsualHours(auth.demoPhone).then(setHours).catch(() => undefined);
+  }, [auth.demoPhone]);
+  const save = async (start: number | null, end: number | null) => {
+    if (!auth.demoPhone) return;
+    setSaving(true);
+    setError("");
+    try {
+      await saveHostUsualHours(auth.demoPhone, start, end);
+      setHours({ start, end });
+      setEditing(null);
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "We couldn't save your hours.");
+    } finally {
+      setSaving(false);
+    }
+  };
+  const label = hours ? formatUsualHours(hours.start, hours.end) : "";
+  const stepper = (title: string, value: number, onChange: (next: number) => void) => (
+    <Row style={{ justifyContent: "space-between", alignItems: "center" }}>
+      <T size={15}>{title}</T>
+      <Row style={{ gap: space.sm, alignItems: "center" }}>
+        <IconButton icon="minus" label={`${title} earlier`} onPress={() => onChange(stepMinutes(value, -HOUR_STEP))} />
+        <T size={16} bold style={{ minWidth: 76, textAlign: "center" }}>{formatClockMinutes(value)}</T>
+        <IconButton icon="plus" label={`${title} later`} onPress={() => onChange(stepMinutes(value, HOUR_STEP))} />
+      </Row>
+    </Row>
+  );
+  return (
+    <>
+      <Setting
+        title="Usual online hours"
+        detail={label ? label.replace("Usually online ", "") : "Tell members when to find you"}
+        icon="clock"
+        onPress={() => setEditing({ start: hours?.start ?? 20 * 60, end: hours?.end ?? 23 * 60 })}
+      />
+      <Modal transparent visible={!!editing} animationType="fade" onRequestClose={() => setEditing(null)}>
+        <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: c.scrim }}>
+          {editing ? (
+            <View style={{ backgroundColor: c.low, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: space.lg, gap: space.md, width: "100%", maxWidth: 520, alignSelf: "center" }}>
+              <T size={20} bold>Usual online hours</T>
+              <T size={13} color={c.secondary}>Members see this on your profile when you're offline. India time.</T>
+              {stepper("From", editing.start, (start) => setEditing({ ...editing, start }))}
+              {stepper("To", editing.end, (end) => setEditing({ ...editing, end }))}
+              {error ? <Notice error>{error}</Notice> : null}
+              <Row style={{ gap: space.sm }}>
+                {hours?.start != null ? (
+                  <Button title="Clear" variant="ghost" style={{ flex: 1 }} disabled={saving} onPress={() => void save(null, null)} />
+                ) : null}
+                <Button title="Cancel" variant="secondary" style={{ flex: 1 }} disabled={saving} onPress={() => setEditing(null)} />
+                <Button title={saving ? "Saving…" : "Save"} style={{ flex: 1 }} disabled={saving || editing.start === editing.end} onPress={() => void save(editing.start, editing.end)} />
+              </Row>
+            </View>
+          ) : null}
+        </View>
+      </Modal>
+    </>
   );
 }
 
@@ -661,6 +842,67 @@ export function HostExplore() {
   );
 }
 
+/** Hosts the member called recently, one tap from Explore. */
+function CallAgainRow() {
+  const auth = useAuth();
+  const d = useDemo();
+  const [hostIds, setHostIds] = useState<string[]>([]);
+  useFocusEffect(
+    useCallback(() => {
+      if (!auth.demoPhone || d.profile.gender !== "Male") return;
+      let focused = true;
+      void fetchPhoneCallHistory(auth.demoPhone)
+        .then((rows) => {
+          if (!focused) return;
+          const ids: string[] = [];
+          for (const row of rows) {
+            if (!row.counterpart_is_host) continue;
+            const id = `phone_${row.other_phone.replace(/\D/g, "")}`;
+            if (!ids.includes(id)) ids.push(id);
+            if (ids.length >= 8) break;
+          }
+          setHostIds(ids);
+        })
+        .catch(() => undefined);
+      return () => {
+        focused = false;
+      };
+    }, [auth.demoPhone, d.profile.gender]),
+  );
+  const hosts = hostIds
+    .map((id) => people.find((person) => person.id === id))
+    .filter((person): person is NonNullable<typeof person> => !!person && !d.blocked.includes(person.id));
+  if (!hosts.length) return null;
+  return (
+    <View style={{ gap: space.sm }}>
+      <T variant="label" color={c.secondary}>CALL AGAIN</T>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.md, paddingRight: space.md }}>
+        {hosts.map((person) => (
+          <Pressable
+            key={person.id}
+            accessibilityRole="button"
+            accessibilityLabel={`${person.name}, ${person.status}. Open profile`}
+            onPress={() => go(`/user/${person.id}`)}
+            style={{ alignItems: "center", gap: 4, width: 68 }}
+          >
+            <View>
+              <Avatar person={person} size={56} />
+              <View
+                style={{
+                  position: "absolute", right: 1, bottom: 1, width: 14, height: 14, borderRadius: 7,
+                  borderWidth: 2, borderColor: c.background,
+                  backgroundColor: person.status === "Available" ? c.success : person.status === "Busy" ? c.warning : c.muted,
+                }}
+              />
+            </View>
+            <T size={12} numberOfLines={1} style={{ maxWidth: 68 }}>{person.name}</T>
+          </Pressable>
+        ))}
+      </ScrollView>
+    </View>
+  );
+}
+
 export function Discovery({ mode = "explore" }: { mode?: string }) {
   const d = useDemo();
   const refreshPeople = useRefreshPeople();
@@ -805,6 +1047,7 @@ export function Discovery({ mode = "explore" }: { mode?: string }) {
       }
     >
       <>
+      {mode === "explore" ? <CallAgainRow /> : null}
       {newlyAvailableCount > 0 && (
         <Animated.View
           style={{
@@ -1152,6 +1395,14 @@ export function UserProfile({ id }: { id: string }) {
         <T variant="callout" color={c.secondary} style={{ textAlign: "center" }}>
           {[p.city, ...p.languages].filter(Boolean).join(" · ")}
         </T>
+        {p.ratingAvg ? (
+          <T size={14} bold color={c.text} accessibilityLabel={`Rated ${p.ratingAvg.toFixed(1)} out of 5 by ${p.ratingCount} members`}>
+            ★ {p.ratingAvg.toFixed(1)} <T size={13} color={c.secondary}>· {p.ratingCount} ratings</T>
+          </T>
+        ) : null}
+        {p.status !== "Available" && formatUsualHours(p.usualOnlineStart, p.usualOnlineEnd) ? (
+          <T size={13} color={c.secondary}>{formatUsualHours(p.usualOnlineStart, p.usualOnlineEnd)}</T>
+        ) : null}
         {blocked ? <Badge text="Blocked" tone="error" /> : null}
       </View>
       {!blocked && (
