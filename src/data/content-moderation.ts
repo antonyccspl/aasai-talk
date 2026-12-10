@@ -1,14 +1,15 @@
 import { Platform } from "react-native";
 import { supabasePublishableKey, supabaseUrl } from "./supabase-config";
+import { nativeFilePart } from "./native-upload";
 
 /**
- * Adds the selected photo to an upload form. React Native uploads local files
- * directly from their URI; converting them to a Blob first can drop the MIME
- * type. The server identifies the real image type from the file contents.
+ * Adds the selected photo to an upload form. On phones the file is read from
+ * its location on the device (see nativeFilePart). The server identifies the
+ * real image type from the file contents.
  */
 async function appendPhoto(form: FormData, uri: string) {
   if (Platform.OS !== "web") {
-    form.append("photo", { uri, name: "profile.jpg", type: "image/jpeg" } as unknown as Blob);
+    form.append("photo", nativeFilePart(uri, "profile.jpg", "image/jpeg"));
     return;
   }
   const photoResponse = await fetch(uri);

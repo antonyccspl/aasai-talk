@@ -1,5 +1,6 @@
 import { Platform } from "react-native";
 import { supabasePublishableKey, supabaseUrl } from "./supabase-config";
+import { nativeFilePart } from "./native-upload";
 
 const maxDocumentSize = 10 * 1024 * 1024;
 const allowedTypes = new Set([
@@ -45,9 +46,8 @@ export async function uploadHostVerificationDocument(
     throw new Error("This document is larger than 10 MB. Choose a smaller file.");
   }
 
-  // React Native uploads local files directly from their URI; reading them
-  // into a Blob first can drop the MIME type. The server identifies the real
-  // type from the file contents.
+  // On phones the file is read from its location on the device (see
+  // nativeFilePart). The server identifies the real type from the contents.
   const nativeUpload = Platform.OS !== "web" && !asset.file;
   let sourceBlob: Blob | null = null;
   if (asset.file) {
@@ -75,7 +75,7 @@ export async function uploadHostVerificationDocument(
   const form = new FormData();
   form.append("kind", kind);
   if (nativeUpload || !sourceBlob) {
-    form.append("file", { uri: asset.uri, name: asset.name, type: contentType } as unknown as Blob);
+    form.append("file", nativeFilePart(asset.uri, asset.name, contentType));
   } else {
     const blob = sourceBlob.type === contentType
       ? sourceBlob
