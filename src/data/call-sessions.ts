@@ -3,7 +3,9 @@ import { supabase, withSupabaseRequestTimeout } from "./supabase";
 
 // Polling sets the server load when many people are online. Push alerts
 // still ring at once; these checks are the backup and keep screens in sync.
-const INCOMING_CALL_POLL_VISIBLE_MS = 2500;
+// For anyone without call alerts (the browser, or notifications turned off)
+// the open-app check is the only way a call reaches them, so it stays quick.
+const INCOMING_CALL_POLL_VISIBLE_MS = 1500;
 const INCOMING_CALL_POLL_BACKGROUND_MS = 8000;
 const CALL_STATE_POLL_MS = 1000;
 /** A live call changes rarely, so it is checked less often than ringing. */

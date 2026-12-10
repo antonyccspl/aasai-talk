@@ -645,10 +645,13 @@ Deno.serve(async (request) => {
       message = "Coins were used for an Aasai Talk service.";
     }
 
-    // Provider failure is not call failure when an active host actually received it.
+    // Provider failure is not call failure when an active person actually
+    // received it. Someone with the app open but no alert device finds the
+    // call by checking every few seconds (up to 8 s in the background), so
+    // give their app up to 15 seconds to confirm before calling it missed.
     const waitForVisibleRecipient = async () => {
       if (event !== "incoming_call") return false;
-      for (let attempt = 0; attempt < 8; attempt++) {
+      for (let attempt = 0; attempt < 30; attempt++) {
         const { data, error } = await admin.from("call_sessions")
           .select("status,host_received_at").eq("id", eventId).maybeSingle();
         if (error) throw error;

@@ -502,10 +502,10 @@ export async function sendPushEvent(
     // A failed HTTP response must not cancel a call already received or answered.
     const delivery = await requestPushAction(idToken, "call_delivery", { event_id: eventId }).catch(() => null);
     if (delivery && typeof delivery === "object" && "received" in delivery && delivery.received === true) return;
-    throw new Error("We could not reach the host. Please try again shortly.");
+    throw new Error("We couldn't reach them. Please try again shortly.");
   }
   if (event === "incoming_call" && (!result || typeof result !== "object" || (!("received" in result) || result.received !== true) && (!("sent" in result) || typeof result.sent !== "number" || result.sent < 1)))
-    throw new Error("This Host is unreachable. The call alert could not be delivered.");
+    throw new Error("They can't be reached right now. Ask them to open Aasai Talk or turn on call notifications, then try again.");
 }
 
 /** A local device check confirms permission, channel setup, presentation, and routing. */
