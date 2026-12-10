@@ -7,7 +7,7 @@ import React, {
     useState,
 } from "react";
 import { useAuth } from "../data/auth";
-import { fetchPhoneUnreadNotificationCount } from "../data/call-sessions";
+import { appIsVisible, fetchPhoneUnreadNotificationCount, onAppResume } from "../data/call-sessions";
 import { CallSlab, fetchCallSlabs } from "../data/call-slabs";
 import { fetchPhoneUnreadMessageCount, subscribeToAllPhoneMessages } from "../data/chat";
 import {
@@ -295,6 +295,31 @@ function useDemoState() {
     setProfile,
     setPhoto,
   ]);
+
+  // Admins can approve, pause or remove a Host at any time. Re-check the
+  // status every minute while the app is open, and when it comes back to the
+  // foreground, so the Host sees the change without signing out.
+  const hostPhone = demoPhone || user?.phone || null;
+  const tracksHostStatus = hostStatus !== "none" || profile.gender === "Female";
+  useEffect(() => {
+    if (!hostPhone || !tracksHostStatus) return;
+    let active = true;
+    const check = () => {
+      if (!appIsVisible()) return;
+      void fetchPhoneHostApplicationStatus(hostPhone)
+        .then((status) => {
+          if (active && status) setHostStatus(status === "draft" ? "none" : status);
+        })
+        .catch(() => undefined);
+    };
+    const timer = setInterval(check, 60_000);
+    const stopResume = onAppResume(check);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      stopResume();
+    };
+  }, [hostPhone, tracksHostStatus]);
 
   const retryIdentityLoad = useCallback(async () => {
     if (!identityKey) return;

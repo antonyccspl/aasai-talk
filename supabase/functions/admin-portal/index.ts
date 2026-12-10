@@ -576,6 +576,59 @@ Deno.serve(async (request) => {
           activeCallsByHostPhone.set(call.host_phone, call);
       const callPresenceThreshold = Date.now() - 300000;
       const incomingCallThreshold = Date.now() - 75000;
+      // Possible duplicates: the same person with two accounts, for example a
+      // deleted Host who signed up again with another number. A shared name
+      // or a one-digit phone difference alone can be chance, so they only
+      // count with another sign or when one of
+      // the two accounts is deleted or inactive.
+      const normalized = (value: unknown) =>
+        typeof value === "string" ? value.trim().toLowerCase().replace(/\s+/g, " ") : "";
+      const people = (profiles || []).map((profile) => {
+        const application = applicationsByPhone.get(profile.phone);
+        const applicationName = applicationProfile(application?.application_profile).name;
+        const account = accountsByPhone.get(profile.phone);
+        const identity = complianceByPhone.get(profile.phone);
+        return {
+          phone: profile.phone as string,
+          names: [normalized(applicationName), normalized(profile.display_name)].filter(Boolean),
+          label: String(applicationName || profile.display_name || profile.phone).trim(),
+          dob: String(profile.date_of_birth || ""),
+          status: String(application?.status || "new"),
+          payout: account
+            ? account.payout_method === "upi"
+              ? normalized(account.upi_id)
+              : account.account_number && account.ifsc_code
+                ? `${String(account.account_number).replace(/\s/g, "")}:${normalized(account.ifsc_code)}`
+                : ""
+            : "",
+          documents: identity?.pan_last4 && identity?.aadhaar_last4
+            ? `${identity.pan_last4}:${identity.aadhaar_last4}`.toUpperCase()
+            : "",
+          digits: String(profile.phone).replace(/\D/g, "").slice(-10),
+        };
+      });
+      const removed = (status: string) => status === "archived" || status === "inactive";
+      const oneDigitApart = (a: string, b: string) =>
+        a.length === 10 && b.length === 10 && [...a].filter((digit, index) => digit !== b[index]).length === 1;
+      const duplicatesByPhone = new Map<string, { phone: string; name: string; status: string; reasons: string[] }[]>();
+      for (const person of people) {
+        const matches = [];
+        for (const other of people) {
+          if (other.phone === person.phone) continue;
+          const reasons: string[] = [];
+          if (person.payout && person.payout === other.payout) reasons.push("Same payout account");
+          if (person.documents && person.documents === other.documents) reasons.push("Same PAN and Aadhaar endings");
+          const sameName = person.names.some((name) => other.names.includes(name));
+          if (sameName && person.dob && person.dob === other.dob) reasons.push("Same name and date of birth");
+          else if (sameName) reasons.push("Same name");
+          if (oneDigitApart(person.digits, other.digits)) reasons.push("Phone number differs by one digit");
+          if (!reasons.length) continue;
+          const weakOnly = reasons.length === 1 && (reasons[0] === "Same name" || reasons[0] === "Phone number differs by one digit");
+          if (weakOnly && !removed(person.status) && !removed(other.status)) continue;
+          matches.push({ phone: other.phone, name: other.label, status: other.status, reasons });
+        }
+        if (matches.length) duplicatesByPhone.set(person.phone, matches);
+      }
       const today = Date.now() - 86400000;
       return reply({
         items: (profiles || []).map((profile) => {
@@ -616,6 +669,7 @@ Deno.serve(async (request) => {
             profile,
             bank_account: accountsByPhone.get(profile.phone) || null,
             compliance: complianceByPhone.get(profile.phone) || null,
+            possible_duplicates: duplicatesByPhone.get(profile.phone) || [],
             pending_phone_change: phoneChangesByPhone.get(profile.phone) || null,
             is_new: Date.parse(profile.created_at) >= today,
             last_seen_at: lastSeenAt,

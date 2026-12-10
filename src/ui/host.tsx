@@ -163,6 +163,22 @@ export function HostApplication() {
         />
       </Shell>
     );
+  if (d.hostStatus === "inactive" || d.hostStatus === "archived" || d.hostStatus === "approved")
+    return (
+      <Shell title="Host application">
+        <Notice tone={d.hostStatus === "approved" ? "success" : "info"}>
+          {d.hostStatus === "approved"
+            ? "You are already an approved Host."
+            : d.hostStatus === "inactive"
+              ? "Your Host account is inactive. Please contact support to have it reactivated — you don't need to apply again."
+              : "Your Host account has been removed. Please contact support — you can't apply again from the app."}
+        </Notice>
+        {d.hostStatus !== "approved" && (
+          <Button title="Contact support" icon="help-circle" onPress={() => router.replace("/settings/help")} />
+        )}
+        <Button title="Back" variant="secondary" onPress={() => router.replace("/explore")} />
+      </Shell>
+    );
   function next() {
     if (step === 1 && (!form.name.trim() || !form.bio.trim() || !d.photo))
       return setError("Add a clear profile photo, display name, and short bio.");
@@ -391,6 +407,13 @@ export function HostStatus() {
       refreshing={refreshing}
       onRefresh={refreshStatus}
     >
+      {(d.hostStatus === "inactive" || d.hostStatus === "archived") && (
+        <Notice tone="info" title={d.hostStatus === "inactive" ? "Host account inactive" : "Host account removed"}>
+          {d.hostStatus === "inactive"
+            ? "Our team has paused your Host account. You can't receive calls until it is reactivated. Please contact support."
+            : "Our team has removed your Host account. Please contact support."}
+        </Notice>
+      )}
       <Card>
         <T size={22} bold>
           {approved ? "Host application approved" : "Application submitted"}

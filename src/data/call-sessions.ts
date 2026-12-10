@@ -18,7 +18,7 @@ export function appIsVisible() {
 }
 
 /** Calls onResume whenever the app returns to the foreground. */
-function onAppResume(onResume: () => void) {
+export function onAppResume(onResume: () => void) {
   const subscription = AppState.addEventListener("change", (state) => {
     if (state === "active") onResume();
   });

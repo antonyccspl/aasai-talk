@@ -430,8 +430,50 @@ function HostDirectoryUnavailable({ title = "Host dashboard" }: { title?: string
   );
 }
 
+function HostAccountClosedHome({ removed }: { removed: boolean }) {
+  return (
+    <Shell tab="Dashboard">
+      <Card style={[{ borderWidth: 0, gap: 14, overflow: "hidden" }, brandGradient(true)] as never}>
+        <GradientFill spec={gradients.brandDark} />
+        <Row style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
+          <View style={{ backgroundColor: c.champagne, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 }}>
+            <T mono size={10} bold color={c.deep}>HOST ACCOUNT</T>
+          </View>
+          <View style={{ width: 42, height: 42, borderRadius: 21, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.12)" }}>
+            <Icon name={removed ? "x-circle" : "pause-circle"} color={c.champagne} size={21} />
+          </View>
+        </Row>
+        <View style={{ gap: 5 }}>
+          <T variant="title" color="#ffffff">{removed ? "Your Host account has been removed" : "Your Host account is inactive"}</T>
+          <T size={13} color={c.overlayText}>
+            {removed
+              ? "Our team has removed this Host account. You can't receive calls or appear in Explore."
+              : "Our team has paused this Host account. While it is inactive you can't receive calls and members can't see you in Explore."}
+          </T>
+        </View>
+        <Row style={{ flexWrap: "wrap", gap: 7 }}>
+          {["No incoming calls", "Hidden from Explore"].map((item) => (
+            <View key={item} style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: "rgba(255,255,255,0.12)" }}><T mono size={11} color="#ffffff">{item}</T></View>
+          ))}
+        </Row>
+        <Button title="Contact support" icon="help-circle" onPress={() => go("/settings/help")} />
+      </Card>
+      <Card>
+        <T size={18} bold>What you can do</T>
+        <T color={c.secondary}>
+          {removed
+            ? "If you think this is a mistake, contact support. Please don't create a new Host application — our team can restore your existing account and its history."
+            : "Contact support to find out why and to ask for your account to be reactivated. Your earnings and history are kept safe. This screen updates on its own once your account is active again."}
+        </T>
+      </Card>
+    </Shell>
+  );
+}
+
 function HostJourneyHome() {
   const d = useDemo();
+  if (d.hostStatus === "inactive" || d.hostStatus === "archived")
+    return <HostAccountClosedHome removed={d.hostStatus === "archived"} />;
   const pending = d.hostStatus === "pending";
   return (
     <Shell tab="Dashboard">
