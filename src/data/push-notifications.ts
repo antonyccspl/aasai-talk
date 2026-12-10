@@ -1,6 +1,6 @@
 import Constants from "expo-constants";
 import * as SecureStore from "expo-secure-store";
-import { AppState, Platform } from "react-native";
+import { AppState, Linking, Platform } from "react-native";
 import {
   androidCallWasAnswered,
   endAndroidCallUi,
@@ -174,6 +174,23 @@ export function registerAndroidPushListener() {
       );
       return;
     }
+    if (payload.type === "host_online") {
+      const title = typeof payload.title === "string" ? payload.title.slice(0, 80) : "A Host is online now";
+      const body = typeof payload.message === "string" ? payload.message.slice(0, 120) : "Tap to call or send a message.";
+      const route = typeof payload.route === "string" && /^\/user\/phone_\d{8,15}$/.test(payload.route)
+        ? payload.route
+        : "/explore";
+      // A local notification carries the route, so a tap opens the Host.
+      try {
+        await notificationsModule().scheduleNotificationAsync({
+          content: { title, body, sound: "default", data: { route, type: "host_online" } },
+          trigger: null,
+        });
+      } catch {
+        Pushy.notify(title, body, payload);
+      }
+      return;
+    }
     Pushy.notify(
       typeof payload.title === "string" ? payload.title : "Aasai Talk",
       typeof payload.message === "string"
@@ -299,6 +316,38 @@ export async function ensureAndroidCallAlerts(idToken: string) {
     wallet: true,
     announcements: true,
   });
+}
+
+export type AndroidCallAlertStatus = "unsupported" | "on" | "off" | "blocked" | "not_registered";
+
+/**
+ * Whether this Android phone can ring for calls while the app is closed:
+ * notifications allowed and a Pushy device token registered.
+ */
+export async function getAndroidCallAlertStatus(): Promise<AndroidCallAlertStatus> {
+  if (Platform.OS !== "android") return "unsupported";
+  const permission = await notificationsModule().getPermissionsAsync();
+  if (!permission.granted) return permission.canAskAgain ? "off" : "blocked";
+  const token = await SecureStore.getItemAsync(pushyTokenStorageKey);
+  return token ? "on" : "not_registered";
+}
+
+/**
+ * Turns call alerts on: asks for permission when Android still allows it,
+ * otherwise opens the app's system settings, then registers the device.
+ */
+export async function fixAndroidCallAlerts(idToken: string): Promise<AndroidCallAlertStatus> {
+  if (Platform.OS !== "android") return "unsupported";
+  const Notifications = notificationsModule();
+  let permission = await Notifications.getPermissionsAsync();
+  if (!permission.granted && permission.canAskAgain)
+    permission = await Notifications.requestPermissionsAsync();
+  if (!permission.granted) {
+    await Linking.openSettings();
+    return "blocked";
+  }
+  await ensureAndroidCallAlerts(idToken);
+  return getAndroidCallAlertStatus();
 }
 
 export function requestBrowserCallPushPermission() {

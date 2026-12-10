@@ -1,6 +1,8 @@
 import { useAuth } from "@/data/auth";
 import { prepareCallAudio } from "@/data/call-sounds";
+import { openAppDownload, useAppUpdate } from "@/data/app-release";
 import { formatLastSeen } from "@/data/directory";
+import { fixAndroidCallAlerts, getAndroidCallAlertStatus, type AndroidCallAlertStatus } from "@/data/push-notifications";
 import {
   fetchHostCallAvailability,
   setHostCallAvailability,
@@ -13,6 +15,7 @@ import { router, usePathname } from "expo-router";
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  AppState,
   Animated,
   Easing,
   Image,
@@ -771,9 +774,11 @@ export function Setting({
   );
 }
 export function Notice({
-  children, error, tone, title,
+  children, error, tone, title, actions,
 }: {
   children: React.ReactNode;
+  /** Optional buttons shown under the message. */
+  actions?: React.ReactNode;
   /** Backwards-compatible shorthand for existing failure messages. */
   error?: boolean;
   tone?: FeedbackTone;
@@ -816,6 +821,7 @@ export function Notice({
       <View style={{ flex: 1, minWidth: 0, gap: 2, paddingTop: 1 }}>
         <T bold size={14.5} color={c.text}>{title ?? palette.label}</T>
         <T size={13} color={palette.text} style={{ lineHeight: 19 }}>{children}</T>
+        {actions ? <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm, marginTop: space.sm }}>{actions}</View> : null}
       </View>
     </Animated.View>
   );
@@ -1242,6 +1248,109 @@ function TabBar({ tabs, active, bottomInset }: { tabs: TabItem[]; active: string
   );
 }
 
+/**
+ * Top-of-page notices on the main tabs: a newer app build, and call alerts
+ * that are off on this Android phone (calls would be missed when closed).
+ */
+function AppNotices() {
+  const auth = useAuth();
+  const update = useAppUpdate();
+  const [updateDismissed, setUpdateDismissed] = useState(false);
+  const [alerts, setAlerts] = useState<AndroidCallAlertStatus>("unsupported");
+  const [fixing, setFixing] = useState(false);
+  useEffect(() => {
+    if (Platform.OS !== "android" || !auth.demoPhone) return;
+    let active = true;
+    const check = () => {
+      void getAndroidCallAlertStatus()
+        .then((status) => {
+          if (active) setAlerts(status);
+        })
+        .catch(() => undefined);
+    };
+    // Give sign-in registration a moment before judging the token.
+    const first = setTimeout(check, 4000);
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") check();
+    });
+    return () => {
+      active = false;
+      clearTimeout(first);
+      subscription.remove();
+    };
+  }, [auth.demoPhone]);
+  const turnOnAlerts = async () => {
+    setFixing(true);
+    try {
+      setAlerts(await fixAndroidCallAlerts(await auth.getIdentityToken()));
+    } catch (error) {
+      console.warn("Unable to turn on call alerts:", error);
+    } finally {
+      setFixing(false);
+    }
+  };
+  const showUpdate = update.updateAvailable && !updateDismissed && update.release;
+  const showAlerts = alerts === "off" || alerts === "blocked" || alerts === "not_registered";
+  if (!showUpdate && !showAlerts) return null;
+  return (
+    <View style={{ gap: space.sm, marginBottom: space.sm }}>
+      {showUpdate && update.release ? (
+        <Notice
+          tone="info"
+          title="A new version of Aasai Talk is ready"
+          actions={<>
+            <Button title="Download update" icon="download" size="sm" onPress={() => openAppDownload(update.release!.download_url)} />
+            <Button title="Later" variant="secondary" size="sm" onPress={() => setUpdateDismissed(true)} />
+          </>}
+        >
+          {update.release.release_notes || "Update to get the latest fixes and features."}
+        </Notice>
+      ) : null}
+      {showAlerts ? (
+        <Notice
+          tone="warning"
+          title="Call alerts are off"
+          actions={
+            <Button
+              title={fixing ? "Turning on…" : alerts === "blocked" ? "Open Settings" : "Turn on call alerts"}
+              icon="bell"
+              size="sm"
+              disabled={fixing}
+              onPress={() => void turnOnAlerts()}
+            />
+          }
+        >
+          {alerts === "blocked"
+            ? "Notifications are blocked for Aasai Talk, so you'll miss calls while the app is closed. Turn them on in Settings."
+            : "You'll miss calls while the app is closed. Turn on call alerts so your phone rings."}
+        </Notice>
+      ) : null}
+    </View>
+  );
+}
+
+/** Blocks the app when the installed build is older than the minimum allowed. */
+export function UpdateRequiredGate({ children }: { children: React.ReactNode }) {
+  const update = useAppUpdate();
+  const d = useDemo();
+  // Never cut off a call in progress; block once it has ended.
+  if (!update.updateRequired || !update.release || d.active) return <>{children}</>;
+  return (
+    <View style={{ flex: 1, backgroundColor: c.background, alignItems: "center", justifyContent: "center", padding: space.lg, gap: space.md }}>
+      <AasaiTalkMark size={56} />
+      <T variant="title" style={{ textAlign: "center" }}>Please update Aasai Talk</T>
+      <T color={c.secondary} style={{ textAlign: "center", maxWidth: 360 }}>
+        This version is no longer supported. Download the latest version
+        {update.release.latest_label ? ` (${update.release.latest_label})` : ""} to keep calling and chatting safely.
+      </T>
+      {update.release.release_notes ? (
+        <T size={13} color={c.secondary} style={{ textAlign: "center", maxWidth: 360 }}>{update.release.release_notes}</T>
+      ) : null}
+      <Button title="Download update" icon="download" onPress={() => openAppDownload(update.release!.download_url)} />
+    </View>
+  );
+}
+
 export function Shell({
   title,
   tab,
@@ -1525,6 +1634,11 @@ export function Shell({
       {showHostAvailability && hostAvailabilityError ? (
         <View style={[s.centered, { paddingHorizontal: space.lg, paddingTop: space.sm, maxWidth: contentMaxWidth }]}>
           <Notice error>{hostAvailabilityError}</Notice>
+        </View>
+      ) : null}
+      {tab && !immersive && !publicPage && Platform.OS === "android" ? (
+        <View style={[s.centered, { paddingHorizontal: space.lg, paddingTop: space.sm, maxWidth: contentMaxWidth }]}>
+          <AppNotices />
         </View>
       ) : null}
       {d.active && !immersive && !publicPage && (

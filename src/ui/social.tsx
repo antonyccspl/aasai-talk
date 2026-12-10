@@ -8,6 +8,7 @@ import {
   type HostMaleMember,
 } from "@/data/host-members";
 import { fetchHostPresenceSettings } from "@/data/host-presence";
+import { fetchHostOnlineAlerts, setHostOnlineAlert } from "@/data/host-online-alerts";
 import { profileLanguages } from "@/data/profile-options";
 import { sendPushEvent } from "@/data/push-notifications";
 import { usePhoneHostCallCapabilities } from "@/hooks/use-phone-host-call-capabilities";
@@ -1082,6 +1083,45 @@ function FiltersContent() {
     </Shell>
   );
 }
+/** The member's "tell me when this Host is online" alert for one Host. */
+function useHostOnlineAlert(hostPhone: string, enabled: boolean) {
+  const auth = useAuth();
+  const [on, setOn] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!enabled || !hostPhone || !auth.demoPhone) return;
+    let active = true;
+    void fetchHostOnlineAlerts(auth.demoPhone)
+      .then((hosts) => {
+        if (!active) return;
+        setOn(hosts.includes(hostPhone));
+        setReady(true);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [auth.demoPhone, enabled, hostPhone]);
+  const toggle = async () => {
+    if (!auth.demoPhone || busy) return;
+    const next = !on;
+    setBusy(true);
+    setError("");
+    try {
+      await setHostOnlineAlert(auth.demoPhone, hostPhone, next);
+      setOn(next);
+      haptic("success");
+    } catch (toggleError) {
+      setError(toggleError instanceof Error ? toggleError.message : "We couldn’t update the alert. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { on, ready, busy, error, toggle };
+}
+
 export function UserProfile({ id }: { id: string }) {
   const d = useDemo();
   const p = personFor(id);
@@ -1089,6 +1129,7 @@ export function UserProfile({ id }: { id: string }) {
     ? `+${id.slice("phone_".length)}`
     : "";
   const callCapabilities = usePhoneHostCallCapabilities(hostPhone);
+  const onlineAlert = useHostOnlineAlert(hostPhone, d.profile.gender === "Male");
   if (d.profile.gender === "Female") return <HostDirectoryUnavailable title="Host dashboard" />;
   const blocked = d.blocked.includes(id);
   const isApprovedHost = d.hostStatus === "approved";
@@ -1136,10 +1177,26 @@ export function UserProfile({ id }: { id: string }) {
               <Notice tone="info" title="Calls are paused">This Host isn’t accepting calls right now. You can still send a message.</Notice>
             )}
           {!isApprovedHost && p.status !== "Available" && (
-            <Notice tone={p.status === "Busy" ? "warning" : "info"} title={p.status === "Busy" ? "Host is on another call" : "Host is offline"}>
-              Send a message, or try calling when they’re available.
+            <Notice
+              tone={p.status === "Busy" ? "warning" : "info"}
+              title={p.status === "Busy" ? "Host is on another call" : "Host is offline"}
+              actions={onlineAlert.ready ? (
+                <Button
+                  title={onlineAlert.on ? "Online alert is on" : "Notify me when online"}
+                  icon={onlineAlert.on ? "bell-off" : "bell"}
+                  size="sm"
+                  variant={onlineAlert.on ? "secondary" : "primary"}
+                  disabled={onlineAlert.busy}
+                  onPress={() => void onlineAlert.toggle()}
+                />
+              ) : undefined}
+            >
+              {onlineAlert.on
+                ? "We’ll send you a notification when this Host comes online. Tap again to stop."
+                : "Send a message, or get a notification when they’re available."}
             </Notice>
           )}
+          {onlineAlert.error ? <Notice error>{onlineAlert.error}</Notice> : null}
           <Button
             title="Send a message"
             icon="message-circle"
@@ -1172,6 +1229,14 @@ export function UserProfile({ id }: { id: string }) {
           icon="heart"
           onPress={() => d.toggleFavorite(id)}
         />
+        {onlineAlert.ready && !isApprovedHost ? (
+          <Setting
+            title={onlineAlert.on ? "Turn off online alerts" : "Notify me when online"}
+            detail={onlineAlert.on ? "You get a notification when this Host comes online" : undefined}
+            icon={onlineAlert.on ? "bell-off" : "bell"}
+            onPress={() => void onlineAlert.toggle()}
+          />
+        ) : null}
         <Setting title="Report a concern" icon="flag" onPress={() => go(`/report/${id}`)} />
         <Setting
           title={blocked ? "Unblock" : "Block"}

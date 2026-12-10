@@ -87,6 +87,8 @@ export type Call = {
   chargedCoins?: number;
   /** Caller-only prepaid talk-time budget, calculated when the call starts. */
   availableSeconds?: number;
+  /** Caller-only price per minute, so a top-up during the call adds time. */
+  coinsPerMinute?: number;
   videoUpgradeRequestedBy?: string;
 };
 

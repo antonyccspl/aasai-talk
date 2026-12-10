@@ -206,6 +206,17 @@ function CallScreenContent({
   const fullscreenVideo = video && !ringing;
   // Connected audio and video calls use the dark full-screen layout.
   const immersiveCall = !ringing;
+  // The paying member is warned in the last minute so they can top up
+  // without the call ending.
+  const lowTalkTime =
+    immersiveCall &&
+    activeForThisCall &&
+    d.profile.gender === "Male" &&
+    !d.active?.incoming &&
+    d.active?.status === "Connected" &&
+    availableSeconds !== undefined &&
+    remainingTalkSeconds > 0 &&
+    remainingTalkSeconds <= 60;
   const callTimer =
     d.profile.gender !== "Male" || d.active?.incoming
       ? duration(d.active?.seconds ?? 0)
@@ -694,6 +705,7 @@ function CallScreenContent({
         return {
           ...current,
           type: result.callType,
+          coinsPerMinute: result.coinsPerMinute,
           availableSeconds:
             current.seconds +
             remainder +
@@ -875,6 +887,7 @@ function CallScreenContent({
         !incoming && isMalePayer && callCoinsPerMinute
           ? Math.floor(d.balance / callCoinsPerMinute) * 60
           : undefined,
+      coinsPerMinute: !incoming && isMalePayer ? callCoinsPerMinute : undefined,
     });
     if (incoming || session.status === "connected")
       router.replace(
@@ -1665,6 +1678,22 @@ function CallScreenContent({
       ) : !immersiveCall && callError ? (
         <Notice error>{callError}</Notice>
       ) : null}
+      {lowTalkTime && (
+        <View
+          pointerEvents="box-none"
+          accessibilityLiveRegion="polite"
+          style={{ position: "absolute", zIndex: 5, top: 80, left: 16, right: 16, alignItems: "center" }}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10, width: "100%", maxWidth: 440, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 16, backgroundColor: "rgba(20,12,36,0.9)", borderWidth: 1, borderColor: feedback.warning.border }}>
+            <Icon name="alert-triangle" size={18} color={feedback.warning.border} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <T size={13} bold color="#ffffff">Less than a minute left</T>
+              <T size={12} color="rgba(255,255,255,0.8)">Add coins to keep talking. Your call stays connected.</T>
+            </View>
+            <Button title="Add coins" size="sm" onPress={() => go("/wallet")} />
+          </View>
+        </View>
+      )}
       {immersiveCall && (
         <CallTopBar
           person={p}

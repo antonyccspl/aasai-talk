@@ -1,5 +1,17 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { phoneAuthStatus, verifyPhoneSession } from "../_shared/phone-auth.ts";
+import { notifyHostOnlineFollowers } from "../_shared/host-online-alerts.ts";
+
+// A Host counts as "just came online" after this long without a heartbeat.
+const CAME_ONLINE_GAP_MS = 10 * 60 * 1000;
+// deno-lint-ignore no-explicit-any
+const alertFollowers = async (admin: any, hostPhone: string) => {
+  try {
+    await notifyHostOnlineFollowers(admin, hostPhone);
+  } catch (error) {
+    console.error("Unable to send Host online alerts:", error instanceof Error ? error.message : error);
+  }
+};
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -64,11 +76,19 @@ Deno.serve(async (request) => {
             tracked: false,
             member_type: "female_member",
           }, { headers: { ...corsHeaders, "Cache-Control": "no-store" } });
+        const { data: before } = await admin
+          .from("phone_host_presence")
+          .select("last_seen_at")
+          .eq("host_phone", identity.phone)
+          .maybeSingle();
         const { error: presenceError } = await admin.rpc(
           "record_phone_host_heartbeat",
           { input_host_phone: identity.phone },
         );
         if (presenceError) throw presenceError;
+        const previousSeen = before?.last_seen_at ? Date.parse(before.last_seen_at) : 0;
+        if (!previousSeen || Date.now() - previousSeen > CAME_ONLINE_GAP_MS)
+          await alertFollowers(admin, identity.phone);
         const { data: presence, error: readError } = await admin
           .from("phone_host_presence")
           .select("last_seen_at")
@@ -215,6 +235,7 @@ Deno.serve(async (request) => {
         input_accepting_calls: body.accepting_calls,
       });
       if (error) throw error;
+      if (body.accepting_calls) await alertFollowers(admin, identity.phone);
       return Response.json({ ok: true }, { headers: { ...corsHeaders, "Cache-Control": "no-store" } });
     }
 

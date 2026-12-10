@@ -60,8 +60,8 @@ async function currentAdmin(request: Request) {
   return { admin, user: data.user, role: role.role as string, pages: pageAccessFor(role.role, role.page_access) };
 }
 
-function requireSuperAdmin(role: string) {
-  if (role !== "super_admin") throw new Error("Only a Super Admin can manage administrator access.");
+function requireSuperAdmin(role: string, message = "Only a Super Admin can manage administrator access.") {
+  if (role !== "super_admin") throw new Error(message);
 }
 function requireRole(role: string, allowed: string[]) { if (!allowed.includes(role)) throw new Error("Your admin role cannot access this workspace."); }
 function requirePage(pages: string[], page: string) { if (!pages.includes(page)) throw new Error("Your administrator access does not include this page."); }
@@ -1248,7 +1248,18 @@ Deno.serve(async (request) => {
       if (error) throw error;
       if (!data || typeof data !== "object" || Array.isArray(data))
         throw new Error("Call history returned an invalid response.");
-      return reply(data as Record<string, unknown>);
+      const page = data as { items?: Array<Record<string, unknown>> } & Record<string, unknown>;
+      const callIds = (page.items || []).map((item) => String(item.id || "")).filter(Boolean);
+      if (callIds.length) {
+        const { data: refunds, error: refundError } = await admin.from("phone_wallet_recharge_ledger")
+          .select("call_session_id,coin_delta")
+          .eq("source", "admin_refund")
+          .in("call_session_id", callIds);
+        if (refundError) throw refundError;
+        const refundedById = new Map((refunds || []).map((row) => [row.call_session_id, Number(row.coin_delta) || 0]));
+        page.items = (page.items || []).map((item) => ({ ...item, refunded_coins: refundedById.get(String(item.id)) || 0 }));
+      }
+      return reply(page);
     }
     if (action === "reconcile_payment") { requireRole(role,["super_admin","finance_admin"]); requirePage(pages,"Payments"); const id=typeof body.id==="string"?body.id:""; if(!id)throw new Error("Choose a payment order."); const {data:before,error:beforeError}=await admin.from("phone_payment_orders").select("status,credited_at,provider_payment_id").eq("id",id).maybeSingle(); if(beforeError||!before)throw beforeError||new Error("Payment order not found."); if(before.status!=="captured")throw new Error("Only a captured payment can be reconciled."); const {data,error}=await admin.rpc("credit_phone_wallet_payment",{input_payment_order_id:id}); if(error)throw error; await admin.from("admin_audit_logs").insert({admin_user_id:user.id,action:"payment_reconciled",entity_type:"payment_order",entity_id:id,before_state:before,after_state:data}); return reply({ok:true,result:data}); }
     if (action === "list_users") {
@@ -1784,6 +1795,58 @@ Deno.serve(async (request) => {
     if (action === "dashboard_trends") {
       requirePage(pages, "Overview");
       return reply(await dashboardTrends(admin, body));
+    }
+    if (action === "refund_call") {
+      requireSuperAdmin(role, "Only a Super Admin can refund coins.");
+      const callId = typeof body.call_id === "string" ? body.call_id : "";
+      const coins = Number(body.coins);
+      const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+      if (!/^[0-9a-f-]{36}$/i.test(callId)) throw new Error("Choose a call to refund.");
+      if (!Number.isInteger(coins) || coins < 1) throw new Error("Enter a whole number of coins to refund.");
+      if (reason.length < 5 || reason.length > 300) throw new Error("Give a reason for the refund (5 to 300 characters).");
+      const { data: result, error } = await admin.rpc("admin_refund_call", {
+        input_call_id: callId,
+        input_coins: coins,
+        input_reason: reason,
+        input_admin_user_id: user.id,
+      });
+      if (error) throw new Error(error.message || "Unable to refund this call.");
+      return reply(result);
+    }
+    if (action === "get_app_release") {
+      requirePage(pages, "Overview");
+      const { data, error } = await admin.from("app_release_config")
+        .select("latest_build,latest_label,minimum_build,download_url,release_notes,updated_at")
+        .maybeSingle();
+      if (error) throw error;
+      return reply({ release: data });
+    }
+    if (action === "update_app_release") {
+      requireSuperAdmin(role, "Only a Super Admin can change app update settings.");
+      const latest = Number(body.latest_build);
+      const minimum = Number(body.minimum_build);
+      const label = typeof body.latest_label === "string" ? body.latest_label.trim() : "";
+      const notes = typeof body.release_notes === "string" ? body.release_notes.trim() : "";
+      const url = typeof body.download_url === "string" ? body.download_url.trim() : "";
+      if (!Number.isInteger(latest) || latest < 1) throw new Error("Enter the latest build number.");
+      if (!Number.isInteger(minimum) || minimum < 0) throw new Error("Enter the minimum build number (0 for none).");
+      if (minimum > latest) throw new Error("The minimum build can't be higher than the latest build.");
+      if (label.length > 60) throw new Error("Keep the version name to 60 characters or fewer.");
+      if (notes.length > 1000) throw new Error("Keep the release notes to 1000 characters or fewer.");
+      if (!/^https:\/\/\S+$/.test(url)) throw new Error("Enter a download link that starts with https://.");
+      const { data: before } = await admin.from("app_release_config").select("*").maybeSingle();
+      const after = { latest_build: latest, minimum_build: minimum, latest_label: label, release_notes: notes, download_url: url, updated_at: new Date().toISOString() };
+      const { error } = await admin.from("app_release_config").upsert({ id: true, ...after }, { onConflict: "id" });
+      if (error) throw error;
+      await admin.from("admin_audit_logs").insert({
+        admin_user_id: user.id,
+        action: "app_release_updated",
+        entity_type: "app_release",
+        entity_id: "android",
+        before_state: before,
+        after_state: after,
+      });
+      return reply({ ok: true });
     }
     if (action === "app_health") {
       requirePage(pages, "Overview");

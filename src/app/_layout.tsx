@@ -28,6 +28,7 @@ import { SampleWorkspaceProvider } from "@/data/sample-workspace";
 import { fetchPhoneWalletBalance } from "@/data/wallet";
 import { LanguageProvider } from "@/ui/language";
 import { DemoProvider, people, useDemo } from "@/ui/store";
+import { UpdateRequiredGate } from "@/ui/components";
 import { colors, elevation, fonts, radius } from "@/ui/theme";
 import { GradientFill, gradients } from "@/ui/gradient";
 import { Feather } from "@expo/vector-icons";
@@ -129,7 +130,7 @@ if (Platform.OS !== "web") {
 
 /** Keeps a phone call authoritative even while its screen is not mounted. */
 function ActiveCallLifecycle() {
-  const { active, profile, setActive, setBalance, setCalls, refreshWalletBalance } =
+  const { active, balance, profile, setActive, setBalance, setCalls, refreshWalletBalance } =
     useDemo();
   const { demoPhone, getIdentityToken } = useAuth();
   const activeRef = useRef(active);
@@ -188,6 +189,7 @@ function ActiveCallLifecycle() {
                   rate.diamonds_per_minute * rate.coins_per_diamond,
                 );
                 setActive((current) => {
+                  if (current?.id === active.id) current = { ...current, coinsPerMinute };
                   if (
                     !current ||
                     current.id !== active.id ||
@@ -297,6 +299,30 @@ function ActiveCallLifecycle() {
     refreshWalletBalance,
     setBalance,
   ]);
+
+  // Coins added during a call (top-up from the wallet) extend the talk time:
+  // minutes already paid plus every whole minute the balance now covers.
+  // It only ever grows, so a refresh racing a minute charge can't cut it.
+  useEffect(() => {
+    if (
+      !active ||
+      profile.gender !== "Male" ||
+      active.incoming ||
+      active.status !== "Connected" ||
+      !active.coinsPerMinute ||
+      active.availableSeconds === undefined
+    )
+      return;
+    const paidMinutes =
+      chargedMinuteRef.current.callId === active.id ? chargedMinuteRef.current.minute : 0;
+    const budget = paidMinutes * 60 + Math.floor(balance / active.coinsPerMinute) * 60;
+    if (budget > active.availableSeconds)
+      setActive((current) =>
+        current?.id === active.id && (current.availableSeconds ?? 0) < budget
+          ? { ...current, availableSeconds: budget }
+          : current,
+      );
+  }, [active?.availableSeconds, active?.coinsPerMinute, active?.id, active?.incoming, active?.status, balance, profile.gender, setActive]);
 
   useEffect(() => {
     if (
@@ -446,7 +472,7 @@ function AppNavigator() {
     let mounted = true;
     const openNotificationRoute = (response: NotificationResponse | null) => {
       const route = response?.notification.request.content.data?.route;
-      if (typeof route !== "string" || !/^\/(calls|chat|wallet|notifications)(\/|\?|$)/.test(route)) return;
+      if (typeof route !== "string" || !/^\/(calls|chat|wallet|notifications|user)(\/|\?|$)/.test(route)) return;
       router.push(route as never);
     };
     void Notifications.getLastNotificationResponseAsync().then((response) => {
@@ -765,7 +791,9 @@ export default function Layout() {
       <SampleWorkspaceProvider>
         <LanguageProvider>
           <DemoProvider>
-            <AppNavigator />
+            <UpdateRequiredGate>
+              <AppNavigator />
+            </UpdateRequiredGate>
           </DemoProvider>
         </LanguageProvider>
       </SampleWorkspaceProvider>
