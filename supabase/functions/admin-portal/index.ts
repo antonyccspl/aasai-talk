@@ -1841,6 +1841,27 @@ Deno.serve(async (request) => {
       if (error) throw new Error(error.message || "Unable to refund this call.");
       return reply(result);
     }
+    if (action === "move_account_phone") {
+      requireSuperAdmin(role, "Only a Super Admin can move an account to a new phone number.");
+      const toPhone = (value: unknown) => {
+        const digits = typeof value === "string" ? value.replace(/\D/g, "") : "";
+        const local = digits.length === 12 && digits.startsWith("91") ? digits.slice(2) : digits;
+        return /^[6-9]\d{9}$/.test(local) ? `+91${local}` : "";
+      };
+      const phone = toPhone(body.phone);
+      const newPhone = toPhone(body.new_phone);
+      const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+      if (!phone || !newPhone) throw new Error("Enter a valid 10-digit Indian mobile number.");
+      if (reason.length < 5 || reason.length > 500) throw new Error("Write how you checked this person (5 to 500 characters).");
+      const { data: result, error } = await admin.rpc("admin_move_account_phone", {
+        input_phone: phone,
+        input_new_phone: newPhone,
+        input_reason: reason,
+        input_admin_user_id: user.id,
+      });
+      if (error) throw new Error(error.message || "Unable to move this account.");
+      return reply(result);
+    }
     if (action === "get_app_release") {
       requirePage(pages, "Overview");
       const { data, error } = await admin.from("app_release_config")
