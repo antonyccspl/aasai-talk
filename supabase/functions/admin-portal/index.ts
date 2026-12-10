@@ -985,11 +985,13 @@ Deno.serve(async (request) => {
         apply(admin.from("phone_host_withdrawals").select("id,host_phone,status,amount_paise,payout_reference,review_note,created_at,updated_at")),
         apply(admin.from("safety_reports").select("id,reporter_name,reported_user_name,reason,status,resolution_note,created_at")),
       ]);
+      const { data: feedbackRows, error: feedbackError } = await apply(admin.from("phone_call_feedback").select("rating,quality,rater_phone,created_at,call_sessions!inner(host_phone,caller_phone)"));
+      if (feedbackError) throw feedbackError;
       if(callError||legacyLedgerError||minuteChargesError||modeSwitchChargesError||hostEarningsError||profileError||paymentError||payoutError||reportError) throw callError||legacyLedgerError||minuteChargesError||modeSwitchChargesError||hostEarningsError||profileError||paymentError||payoutError||reportError;
       const byPhone = new Map((profiles||[]).map((profile)=>[profile.phone,profile]));
-      const hosts = new Map<string,{phone:string;talk_seconds:number;earned_paise:number;calls:number;audio_calls:number;video_calls:number}>();
+      const hosts = new Map<string,{phone:string;talk_seconds:number;earned_paise:number;calls:number;audio_calls:number;video_calls:number;answered_calls:number;missed_calls:number;rating_sum:number;rating_count:number;poor_reports:number}>();
       const users = new Map<string,{phone:string;talk_seconds:number;spent_coins:number;calls:number;audio_calls:number;video_calls:number}>();
-      for (const call of calls||[]) { const seconds=Math.max(0,Number(call.duration_seconds||0)); const host=hosts.get(call.host_phone)||{phone:call.host_phone,talk_seconds:0,earned_paise:0,calls:0,audio_calls:0,video_calls:0}; host.talk_seconds+=seconds;host.calls+=1;if(call.call_type==="audio")host.audio_calls+=1;else host.video_calls+=1;hosts.set(call.host_phone,host); const caller=users.get(call.caller_phone)||{phone:call.caller_phone,talk_seconds:0,spent_coins:0,calls:0,audio_calls:0,video_calls:0};caller.talk_seconds+=seconds;caller.calls+=1;if(call.call_type==="audio")caller.audio_calls+=1;else caller.video_calls+=1;users.set(call.caller_phone,caller); }
+      for (const call of calls||[]) { const seconds=Math.max(0,Number(call.duration_seconds||0)); const host=hosts.get(call.host_phone)||{phone:call.host_phone,talk_seconds:0,earned_paise:0,calls:0,audio_calls:0,video_calls:0,answered_calls:0,missed_calls:0,rating_sum:0,rating_count:0,poor_reports:0}; host.talk_seconds+=seconds;host.calls+=1;if(seconds>0)host.answered_calls+=1;else if(call.status==="missed"||call.status==="rejected")host.missed_calls+=1;if(call.call_type==="audio")host.audio_calls+=1;else host.video_calls+=1;hosts.set(call.host_phone,host); const caller=users.get(call.caller_phone)||{phone:call.caller_phone,talk_seconds:0,spent_coins:0,calls:0,audio_calls:0,video_calls:0};caller.talk_seconds+=seconds;caller.calls+=1;if(call.call_type==="audio")caller.audio_calls+=1;else caller.video_calls+=1;users.set(call.caller_phone,caller); }
       // New calls charge each billable minute (and a video upgrade) immediately.  Older
       // sessions have one settlement row instead.  Prefer the current charge ledgers
       // and only retain a legacy settlement when that session has no current charges.
@@ -1005,12 +1007,25 @@ Deno.serve(async (request) => {
         if (!key || !currentChargeSessions.has(key)) { const user=users.get(row.phone); if(user) user.spent_coins+=Math.max(0,-Number(row.coin_delta||0)); }
       }
       for (const row of hostEarnings||[]) { const host=hosts.get(row.host_phone); if(host) host.earned_paise+=Number(row.earnings_paise||0); }
+      // Ratings come from the member on the call; poor-quality reports from either side.
+      for (const row of feedbackRows||[]) {
+        const session = (Array.isArray(row.call_sessions) ? row.call_sessions[0] : row.call_sessions) as { host_phone?: string; caller_phone?: string } | null;
+        const host = session?.host_phone ? hosts.get(session.host_phone) : undefined;
+        if (!host) continue;
+        if (row.rating && row.rater_phone === session?.caller_phone) { host.rating_sum += Number(row.rating); host.rating_count += 1; }
+        if (row.quality === "poor") host.poor_reports += 1;
+      }
+      const hostStats = (host:{talk_seconds:number;answered_calls:number;missed_calls:number;rating_sum:number;rating_count:number}) => ({
+        answer_rate: host.answered_calls + host.missed_calls ? Math.round((host.answered_calls / (host.answered_calls + host.missed_calls)) * 100) : null,
+        avg_call_seconds: host.answered_calls ? Math.round(host.talk_seconds / host.answered_calls) : 0,
+        rating_avg: host.rating_count ? Math.round((host.rating_sum / host.rating_count) * 10) / 10 : null,
+      });
       const decorate=(record:{phone:string;talk_seconds?:number})=>({...record,talk_seconds:Math.max(0,Number(record.talk_seconds||0)),profile:byPhone.get(record.phone)||null});
       const totalSeconds=(calls||[]).reduce((total,call)=>total+Math.max(0,Number(call.duration_seconds||0)),0); const completedCalls=(calls||[]).filter((call)=>call.status==="ended" && Number(call.duration_seconds||0)>0).length; const audioCalls=(calls||[]).filter((call)=>call.call_type==="audio").length; const videoCalls=(calls||[]).filter((call)=>call.call_type==="video").length;
       const capturedPayments=(payments||[]).filter((payment)=>payment.status==="captured"); const failedPayments=(payments||[]).filter((payment)=>payment.status==="failed");
       const pendingPayouts=(payouts||[]).filter((payout)=>["pending","in_review","processing"].includes(String(payout.status))); const completedPayouts=(payouts||[]).filter((payout)=>payout.status==="completed"); const rejectedPayouts=(payouts||[]).filter((payout)=>["rejected","failed"].includes(String(payout.status))); const openReports=(reports||[]).filter((report)=>["Open","Under review"].includes(String(report.status))); const resolvedReports=(reports||[]).filter((report)=>report.status==="Resolved");
       const newest = <T extends { created_at:string }>(items:T[]) => [...items].sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))).slice(0,12);
-      return reply({hosts:[...hosts.values()].map(decorate).sort((a,b)=>b.earned_paise-a.earned_paise),users:[...users.values()].map(decorate).sort((a,b)=>b.spent_coins-a.spent_coins),payments:newest(payments||[]).map((payment)=>({...payment,profile:byPhone.get(payment.phone)||null})),payouts:newest(payouts||[]),reports:newest(reports||[]),summary:{calls_total:(calls||[]).length,calls_completed:completedCalls,call_seconds:totalSeconds,average_call_seconds:completedCalls?totalSeconds/completedCalls:0,audio_calls:audioCalls,video_calls:videoCalls,active_hosts:hosts.size,active_users:users.size,host_earnings_paise:[...hosts.values()].reduce((total,host)=>total+host.earned_paise,0),user_spent_coins:[...users.values()].reduce((total,user)=>total+user.spent_coins,0),payments_captured:capturedPayments.length,payments_failed:failedPayments.length,payment_revenue_paise:capturedPayments.reduce((total,payment)=>total+Number(payment.amount_paise||0),0),payouts_pending:pendingPayouts.length,payouts_pending_paise:pendingPayouts.reduce((total,payout)=>total+Number(payout.amount_paise||0),0),payouts_completed:completedPayouts.length,payouts_completed_paise:completedPayouts.reduce((total,payout)=>total+Number(payout.amount_paise||0),0),payouts_rejected:rejectedPayouts.length,reports_open:openReports.length,reports_resolved:resolvedReports.length},range:{all_time:body.all_time===true,start:start||null,end:end||null,days}});
+      return reply({hosts:[...hosts.values()].map((host)=>({...decorate(host),...hostStats(host)})).sort((a,b)=>b.earned_paise-a.earned_paise),users:[...users.values()].map(decorate).sort((a,b)=>b.spent_coins-a.spent_coins),payments:newest(payments||[]).map((payment)=>({...payment,profile:byPhone.get(payment.phone)||null})),payouts:newest(payouts||[]),reports:newest(reports||[]),summary:{calls_total:(calls||[]).length,calls_completed:completedCalls,call_seconds:totalSeconds,average_call_seconds:completedCalls?totalSeconds/completedCalls:0,audio_calls:audioCalls,video_calls:videoCalls,active_hosts:hosts.size,active_users:users.size,host_earnings_paise:[...hosts.values()].reduce((total,host)=>total+host.earned_paise,0),user_spent_coins:[...users.values()].reduce((total,user)=>total+user.spent_coins,0),payments_captured:capturedPayments.length,payments_failed:failedPayments.length,payment_revenue_paise:capturedPayments.reduce((total,payment)=>total+Number(payment.amount_paise||0),0),payouts_pending:pendingPayouts.length,payouts_pending_paise:pendingPayouts.reduce((total,payout)=>total+Number(payout.amount_paise||0),0),payouts_completed:completedPayouts.length,payouts_completed_paise:completedPayouts.reduce((total,payout)=>total+Number(payout.amount_paise||0),0),payouts_rejected:rejectedPayouts.length,reports_open:openReports.length,reports_resolved:resolvedReports.length},range:{all_time:body.all_time===true,start:start||null,end:end||null,days}});
     }
     if (action === "admin_search") {
       const query = typeof body.query === "string" ? body.query.trim() : "";
@@ -1371,6 +1386,17 @@ Deno.serve(async (request) => {
       const memberOnlineThreshold = Date.now() - 60000;
       const callPresenceThreshold = Date.now() - 300000;
       const callAlertPhones = await hostsWithCallAlerts(admin, [...approvedHosts]);
+      // Accounts that look like the same person or the same phone.
+      const memberDuplicates = new Map<string, { phone: string; name: string; status: string; reasons: string[] }[]>();
+      if (phones.length) {
+        const { data: matches, error: matchError } = await admin.rpc("admin_member_duplicate_matches", { input_phones: phones });
+        if (matchError) throw matchError;
+        for (const match of (matches || []) as { phone: string; other_phone: string; other_name: string | null; reasons: string[] }[]) {
+          const list = memberDuplicates.get(match.phone) || [];
+          list.push({ phone: match.other_phone, name: match.other_name || "", status: "member", reasons: match.reasons });
+          memberDuplicates.set(match.phone, list);
+        }
+      }
       return reply({
         items: (profiles || []).map((profile) => {
           const isHost = approvedHosts.has(profile.phone);
@@ -1413,6 +1439,7 @@ Deno.serve(async (request) => {
             active_call_counterpart_last_seen_at: counterpartPhone
               ? lastSeenByPhone.get(counterpartPhone) || null
               : null,
+            possible_duplicates: memberDuplicates.get(profile.phone) || [],
           };
         }),
       });
@@ -1766,15 +1793,16 @@ Deno.serve(async (request) => {
       const since = body.all_time === true ? "" : requestedStart || new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
       const until = requestedEnd;
       const applyRange = <T>(query: T & { gte: (column: string, value: string) => T; lte: (column: string, value: string) => T }, column: string) => { let scoped = query; if (since) scoped = scoped.gte(column, since); if (until) scoped = scoped.lte(column, until); return scoped; };
-      const [hostsPending, activeHosts, payoutsPending, safetyPending, usersTotal, paymentsPending] = await Promise.all([
+      const [hostsPending, activeHosts, payoutsPending, safetyPending, usersTotal, paymentsPending, supportOpen] = await Promise.all([
         admin.from("host_applications").select("id", { count: "exact", head: true }).eq("status", "pending"),
         admin.from("host_applications").select("id", { count: "exact", head: true }).eq("status", "approved"),
         admin.from("phone_host_withdrawals").select("id", { count: "exact", head: true }).in("status", ["pending", "in_review", "processing"]),
         admin.from("safety_reports").select("id", { count: "exact", head: true }).in("status", ["Open", "Under review"]),
         admin.from("phone_profiles").select("phone", { count: "exact", head: true }),
         admin.from("phone_payment_orders").select("id", { count: "exact", head: true }).in("status", ["created", "authorized", "failed"]),
+        admin.from("phone_support_tickets").select("id", { count: "exact", head: true }).in("status", ["open", "in_review"]),
       ]);
-      const failed = [hostsPending, activeHosts, payoutsPending, safetyPending, usersTotal, paymentsPending].find((result) => result.error);
+      const failed = [hostsPending, activeHosts, payoutsPending, safetyPending, usersTotal, paymentsPending, supportOpen].find((result) => result.error);
       if (failed?.error) throw failed.error;
       const [{ data: payments, error: paymentError }, { data: calls, error: callsError }, { data: earnings, error: earningsError }, { data: withdrawals, error: withdrawalsError }, { count: newUsers, error: newUsersError }] = await Promise.all([
         applyRange(admin.from("phone_payment_orders").select("amount_paise,coins").eq("status", "captured"), "captured_at"),
@@ -1790,7 +1818,7 @@ Deno.serve(async (request) => {
       const withdrawals_completed_paise = (withdrawals || []).filter((withdrawal) => withdrawal.status === "completed").reduce((total, withdrawal) => total + Number(withdrawal.amount_paise || 0), 0);
       const withdrawals_completed = (withdrawals || []).filter((withdrawal) => withdrawal.status === "completed").length;
       const call_seconds = (calls || []).reduce((total, call) => total + Math.max(0, Number(call.duration_seconds || 0)), 0);
-      return reply({ metrics: { hosts_pending: hostsPending.count || 0, active_hosts: activeHosts.count || 0, payouts_pending: payoutsPending.count || 0, safety_pending: safetyPending.count || 0, users_total: usersTotal.count || 0, payments_pending: paymentsPending.count || 0, revenue_paise, coins_sold, call_seconds, host_earnings_paise, withdrawals_completed_paise, withdrawals_completed, new_users: newUsers || 0, range_days: body.all_time === true ? 0 : days, range_start: requestedStart || null, range_end: requestedEnd || null } });
+      return reply({ metrics: { hosts_pending: hostsPending.count || 0, active_hosts: activeHosts.count || 0, payouts_pending: payoutsPending.count || 0, safety_pending: safetyPending.count || 0, support_open: supportOpen.count || 0, users_total: usersTotal.count || 0, payments_pending: paymentsPending.count || 0, revenue_paise, coins_sold, call_seconds, host_earnings_paise, withdrawals_completed_paise, withdrawals_completed, new_users: newUsers || 0, range_days: body.all_time === true ? 0 : days, range_start: requestedStart || null, range_end: requestedEnd || null } });
     }
     if (action === "dashboard_trends") {
       requirePage(pages, "Overview");
