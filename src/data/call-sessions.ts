@@ -350,6 +350,29 @@ export async function updatePhoneCall(
   }
 }
 
+/**
+ * Ends a call on the server, retrying briefly. A failed request would leave
+ * the call open, keeping the Host busy until the server cleans it up.
+ */
+export async function closePhoneCall(
+  sessionId: string,
+  phone: string,
+  status: Exclude<CallSessionStatus, "ringing" | "connected">,
+  durationSeconds = 0,
+) {
+  let lastError: unknown;
+  for (const wait of [0, 1500, 4000]) {
+    if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+    try {
+      await updatePhoneCall(sessionId, phone, status, durationSeconds);
+      return;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError;
+}
+
 export async function settlePhoneCall(sessionId: string, phone: string) {
   const { data, error } = await supabase.rpc("settle_phone_call", {
     input_session_id: sessionId,

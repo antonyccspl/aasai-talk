@@ -1,7 +1,13 @@
 import Constants from "expo-constants";
+import * as Application from "expo-application";
 import { NativeModules, Platform } from "react-native";
 import { supabase } from "./supabase";
 import { supabasePublishableKey, supabaseUrl } from "./supabase-config";
+
+/** The build number of the installed app, e.g. "14". app.json always says 3. */
+function appBuildNumber() {
+  return Application.nativeBuildVersion ?? String(Constants.expoConfig?.android?.versionCode ?? "");
+}
 
 type CrashRecorderModule = { takeLastCrash?: () => Promise<string | null> };
 
@@ -27,7 +33,7 @@ export async function uploadLastCrashReport(idToken: string) {
       action: "crash_report",
       platform: Platform.OS,
       app_version: Constants.expoConfig?.version ?? "",
-      build: String(Constants.expoConfig?.android?.versionCode ?? ""),
+      build: appBuildNumber(),
       report: report.slice(0, 60000),
     }),
   }).catch(() => undefined);
@@ -58,7 +64,7 @@ ${error.stack ?? ""}`
         action: "screen_error",
         platform: Platform.OS,
         app_version: Constants.expoConfig?.version ?? "",
-        build: String(Constants.expoConfig?.android?.versionCode ?? ""),
+        build: appBuildNumber(),
         report: `screen=${screen}
 ${detail}`.slice(0, 20000),
       }),

@@ -11,6 +11,7 @@ import {
     startPhoneCall,
     subscribeToPhoneCall,
     updatePhoneCall,
+    closePhoneCall,
 } from "@/data/call-sessions";
 import { onCallAudioReady, startCallSound, stopAllCallSounds, stopCallSound } from "@/data/call-sounds";
 import { fetchDirectoryProfiles, formatLastSeen, type DirectoryStatus } from "@/data/directory";
@@ -91,6 +92,8 @@ type CallScreenProps = {
   autoReject?: boolean;
 };
 
+/** How long the other person can be silent and unreachable before the call ends. */
+const OTHER_PERSON_LOST_END_MS = 45000;
 const hostPhoneFromId = (id: string) =>
   id.startsWith("phone_") ? `+${id.slice("phone_".length)}` : "";
 
@@ -548,6 +551,22 @@ function CallScreenContent({
     if (!incoming || !autoReject || !sessionId || !auth.demoPhone) return;
     void end("Rejected");
   }, [incoming, autoReject, sessionId, auth.demoPhone]);
+  // When the other phone loses the call (app closed, crashed or offline),
+  // their sound stops reaching us. End the call after a short wait so
+  // nobody keeps paying, and the Host is not shown as busy, for a call
+  // that is no longer running.
+  const everConnectedRef = useRef(false);
+  useEffect(() => {
+    if (mediaStatus === "Connected") everConnectedRef.current = true;
+    if (
+      !everConnectedRef.current ||
+      ringing ||
+      !mediaStatus.startsWith("Waiting for the other participant")
+    )
+      return;
+    const timer = setTimeout(() => void end("Ended"), OTHER_PERSON_LOST_END_MS);
+    return () => clearTimeout(timer);
+  }, [mediaStatus, ringing]);
 
   async function end(status = "Ended") {
     if (closedRef.current) return;
@@ -564,7 +583,7 @@ function CallScreenContent({
     let callStatusUpdated = false;
     if (auth.demoPhone && activeSessionId) {
       try {
-        await updatePhoneCall(
+        await closePhoneCall(
           activeSessionId,
           auth.demoPhone,
           status === "Ended"
