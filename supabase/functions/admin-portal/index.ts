@@ -112,14 +112,20 @@ function hostReachable(
 }
 
 async function listAdminAccounts(admin: ReturnType<typeof serviceClient>) {
-  const [{ data: users, error: usersError }, { data: roles, error: rolesError }] = await Promise.all([
-    admin.auth.admin.listUsers({ page: 1, perPage: 1000 }),
-    admin.from("admin_roles").select("user_id,role,active,page_access,updated_at"),
-  ]);
-  if (usersError) throw usersError;
+  const { data: roles, error: rolesError } = await admin.from("admin_roles").select("user_id,role,active,page_access,updated_at");
   if (rolesError) throw rolesError;
   const rolesById = new Map((roles || []).map((role) => [role.user_id, role]));
-  return users.users.map((user) => {
+  // App members sign in with a phone number and have no email. Admin accounts
+  // always sign in with an email, so only those (or anyone already holding a
+  // role) belong on this page. Read every page so no admin is missed.
+  const accounts = [];
+  for (let page = 1; page <= 50; page++) {
+    const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 1000 });
+    if (error) throw error;
+    accounts.push(...data.users.filter((user) => Boolean(user.email) || rolesById.has(user.id)));
+    if (data.users.length < 1000) break;
+  }
+  return accounts.map((user) => {
     const role = rolesById.get(user.id);
     return { id: user.id, email: user.email, created_at: user.created_at, email_confirmed_at: user.email_confirmed_at, role: role?.role || null, active: role?.active ?? false, page_access: role ? pageAccessFor(role.role, role.page_access) : [] };
   }).sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""));
@@ -442,6 +448,9 @@ Deno.serve(async (request) => {
       const active = typeof body.active === "boolean" ? body.active : true;
       if (!targetUserId || !["finance_admin", "moderator", "support"].includes(assignedRole)) throw new Error("Choose Finance Admin, Moderator, or Support for the selected account.");
       if (targetUserId === user.id) throw new Error("The bootstrap Super Admin role cannot be changed here.");
+      const { data: target, error: targetError } = await admin.auth.admin.getUserById(targetUserId);
+      if (targetError || !target?.user) throw new Error("Admin account not found.");
+      if (!target.user.email) throw new Error("Only accounts that sign in with an email can be given admin access. App members cannot.");
       const pageAccess = pageAccessFor(assignedRole, body.page_access);
       const { data: before } = await admin.from("admin_roles").select("role,active,page_access").eq("user_id", targetUserId).maybeSingle();
       const { error: updateError } = await admin.from("admin_roles").upsert({ user_id: targetUserId, role: assignedRole, active, page_access: pageAccess, updated_by: user.id, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
