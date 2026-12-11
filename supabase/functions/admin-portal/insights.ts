@@ -240,28 +240,21 @@ export async function auditLogs(admin: SupabaseClient, body: Row) {
   const from = typeof body.from_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.from_date) ? body.from_date : "";
   const to = typeof body.to_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.to_date) ? body.to_date : "";
   let query = admin.from("admin_audit_logs").select("id,admin_user_id,action,entity_type,entity_id,before_state,after_state,created_at")
-    .order("created_at", { ascending: false }).limit(500);
+    .order("created_at", { ascending: false }).limit(1000);
   if (actionFilter) query = query.eq("action", actionFilter);
   if (adminFilter) query = query.eq("admin_user_id", adminFilter);
   if (entityFilter) query = query.eq("entity_type", entityFilter);
   // Dates are the admin's calendar days in India.
   if (from) query = query.gte("created_at", new Date(Date.parse(`${from}T00:00:00.000Z`) - IST_OFFSET_MS).toISOString());
   if (to) query = query.lt("created_at", new Date(Date.parse(`${to}T00:00:00.000Z`) - IST_OFFSET_MS + 86400000).toISOString());
-  const [{ data, error }, { data: users, error: usersError }, actions] = await Promise.all([
+  const [{ data, error }, { data: users, error: usersError }] = await Promise.all([
     query,
     admin.auth.admin.listUsers({ page: 1, perPage: 1000 }),
-    readAll((a, b) => admin.from("admin_audit_logs").select("action,entity_type,admin_user_id").order("created_at", { ascending: false }).range(a, b)),
   ]);
   if (error) throw error;
   if (usersError) throw usersError;
   const emails = new Map(users.users.map((account) => [account.id, account.email || ""]));
   return {
     items: (data || []).map((row) => ({ ...row, admin_email: emails.get(row.admin_user_id) || null })),
-    filters: {
-      actions: [...new Set(actions.map((row) => String(row.action)))].sort(),
-      entities: [...new Set(actions.map((row) => String(row.entity_type)))].sort(),
-      admins: [...new Set(actions.map((row) => String(row.admin_user_id)))]
-        .map((id) => ({ id, email: emails.get(id) || id })),
-    },
   };
 }
