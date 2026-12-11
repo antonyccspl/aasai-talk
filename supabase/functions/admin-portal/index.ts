@@ -152,6 +152,22 @@ function isAdultDateOfBirth(value: string) {
   return date <= adultCutoff;
 }
 
+// Looks up rows for many phone numbers in batches, so the request address
+// stays short however many members there are.
+async function selectInBatches<T>(
+  values: string[],
+  query: (chunk: string[]) => PromiseLike<{ data: T[] | null; error: unknown }>,
+  size = 150,
+): Promise<{ data: T[]; error: unknown }> {
+  const data: T[] = [];
+  for (let index = 0; index < values.length; index += size) {
+    const result = await query(values.slice(index, index + size));
+    if (result.error) return { data, error: result.error };
+    data.push(...(result.data || []));
+  }
+  return { data, error: null };
+}
+
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers });
   if (request.method !== "POST") return reply({ error: "POST required." }, 405);
@@ -1284,7 +1300,7 @@ Deno.serve(async (request) => {
         .from("phone_profiles")
         .select("phone,display_name,username,gender,date_of_birth,city,bio,languages,interests,avatar_url,created_at,updated_at")
         .order("created_at", { ascending: false })
-        .limit(150);
+        .limit(2000);
       if (profileError) throw profileError;
 
       const phones = (profiles || []).map((profile) => profile.phone);
@@ -1296,44 +1312,38 @@ Deno.serve(async (request) => {
         { data: callerCalls, error: callerCallsError },
         { data: hostCalls, error: hostCallsError },
       ] = await Promise.all([
-        phones.length
-          ? admin
+        selectInBatches(phones, (chunk) =>
+          admin
               .from("phone_user_admin_status")
               .select("phone,status,updated_at,archived_at")
-              .in("phone", phones)
-          : Promise.resolve({ data: [], error: null }),
-        phones.length
-          ? admin
+              .in("phone", chunk)),
+        selectInBatches(phones, (chunk) =>
+          admin
               .from("host_applications")
               .select("phone,status")
-              .in("phone", phones)
-          : Promise.resolve({ data: [], error: null }),
-        phones.length
-          ? admin
+              .in("phone", chunk)),
+        selectInBatches(phones, (chunk) =>
+          admin
               .from("phone_user_presence")
               .select("phone,last_seen_at")
-              .in("phone", phones)
-          : Promise.resolve({ data: [], error: null }),
-        phones.length
-          ? admin
+              .in("phone", chunk)),
+        selectInBatches(phones, (chunk) =>
+          admin
               .from("phone_host_presence")
               .select("host_phone,last_seen_at,accepting_calls")
-              .in("host_phone", phones)
-          : Promise.resolve({ data: [], error: null }),
-        phones.length
-          ? admin
+              .in("host_phone", chunk)),
+        selectInBatches(phones, (chunk) =>
+          admin
               .from("call_sessions")
               .select("caller_phone,host_phone,call_type,connected_at")
-              .in("caller_phone", phones)
-              .eq("status", "connected")
-          : Promise.resolve({ data: [], error: null }),
-        phones.length
-          ? admin
+              .in("caller_phone", chunk)
+              .eq("status", "connected")),
+        selectInBatches(phones, (chunk) =>
+          admin
               .from("call_sessions")
               .select("caller_phone,host_phone,call_type,connected_at")
-              .in("host_phone", phones)
-              .eq("status", "connected")
-          : Promise.resolve({ data: [], error: null }),
+              .in("host_phone", chunk)
+              .eq("status", "connected")),
       ]);
       const failedQuery =
         statusError ??
