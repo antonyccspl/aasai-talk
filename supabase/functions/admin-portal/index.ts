@@ -1202,7 +1202,7 @@ Deno.serve(async (request) => {
       return reply({ ok:true });
     }
     if (action === "list_payouts") {
-      requireRole(role, ["super_admin", "finance_admin"]); const { data: withdrawals, error } = await admin.from("phone_host_withdrawals").select("id,host_phone,amount_paise,status,payout_reference,review_note,account_snapshot,created_at,updated_at,review_started_at,review_due_at").order("created_at", { ascending:false }).limit(250); if (error) throw error;
+      requireRole(role, ["super_admin", "finance_admin"]); const { data: withdrawals, error } = await admin.from("phone_host_withdrawals").select("id,host_phone,amount_paise,status,payout_reference,review_note,account_snapshot,created_at,updated_at,review_started_at,review_due_at").order("created_at", { ascending:false }).limit(1000); if (error) throw error;
       requirePage(pages, "Payouts");
       const phones = [...new Set((withdrawals || []).map((item) => item.host_phone))];
       if (!phones.length) return reply({ items: [] });
@@ -1636,8 +1636,8 @@ Deno.serve(async (request) => {
       requireRole(role, ["super_admin", "moderator"]);
       requirePage(pages, "Reports");
       const { data: reports, error: reportsError } = await admin.from("safety_reports")
-        .select("id,reporter_name,reported_user_id,reported_user_name,reason,details,status,resolution_note,created_at")
-        .order("created_at", { ascending: false }).limit(100);
+        .select("id,reporter_name,reporter_phone,reported_user_id,reported_user_name,reason,details,status,resolution_note,created_at")
+        .order("created_at", { ascending: false }).limit(500);
       if (reportsError) throw reportsError;
       const reportIds = (reports || []).map((item) => item.id);
       const { data: notes, error: noteError } = reportIds.length
