@@ -1416,6 +1416,19 @@ Deno.serve(async (request) => {
           memberDuplicates.set(match.phone, list);
         }
       }
+      // Deleted accounts live under an archive ID (+910…). Show admins the
+      // number the person used and why the account was deleted.
+      const archivePhones = phones.filter((phone) => phone.startsWith("+910"));
+      const { data: deletions, error: deletionError } = await selectInBatches(archivePhones, (chunk) =>
+        admin
+          .from("phone_account_deletion_requests")
+          .select("phone,original_phone,reason,details,requested_at,archived_at,reviewed_at")
+          .in("phone", chunk));
+      if (deletionError) throw deletionError;
+      const deletionsByPhone = new Map(
+        (deletions as { phone: string; original_phone: string | null; reason: string | null; details: string | null; requested_at: string | null; archived_at: string | null; reviewed_at: string | null }[])
+          .map((record) => [record.phone, record]),
+      );
       return reply({
         items: (profiles || []).map((profile) => {
           const isHost = approvedHosts.has(profile.phone);
@@ -1459,6 +1472,15 @@ Deno.serve(async (request) => {
               ? lastSeenByPhone.get(counterpartPhone) || null
               : null,
             possible_duplicates: memberDuplicates.get(profile.phone) || [],
+            original_phone: deletionsByPhone.get(profile.phone)?.original_phone || null,
+            deletion_reason: deletionsByPhone.get(profile.phone)?.reason || null,
+            deletion_details: deletionsByPhone.get(profile.phone)?.details || null,
+            deletion_requested_at: deletionsByPhone.get(profile.phone)?.requested_at || null,
+            deleted_at:
+              deletionsByPhone.get(profile.phone)?.archived_at ||
+              deletionsByPhone.get(profile.phone)?.reviewed_at ||
+              statusesByPhone.get(profile.phone)?.archived_at ||
+              null,
           };
         }),
       });
