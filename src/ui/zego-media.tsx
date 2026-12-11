@@ -129,12 +129,13 @@ export function ZegoMedia({
         );
         if (disposed) return;
         onStatus?.("Connecting…");
+        // Audio calls use the video-call setup too, with the camera left
+        // off (no video is sent). Its sound is much clearer: the voice-call
+        // setup sounded muffled on both sides.
         const profile = new zego.ZegoEngineProfile(
           auth.appId,
           "",
-          video
-            ? zego.ZegoScenario.StandardVideoCall
-            : zego.ZegoScenario.StandardVoiceCall,
+          zego.ZegoScenario.StandardVideoCall,
         );
         engine = await zego.default.createEngineWithProfile(profile);
         if (disposed) return;
