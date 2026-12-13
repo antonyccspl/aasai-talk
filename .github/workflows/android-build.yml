@@ -1,0 +1,82 @@
+# Builds the Android APK on GitHub's servers with Expo's own build tool.
+# The signing key stays on Expo and is fetched for the build, so the APK
+# installs as an update over earlier builds.
+#
+# Start a build by pushing a tag that begins with "android-build-", for example
+#   git tag android-build-25 && git push origin android-build-25
+# Pull requests and ordinary pushes never start it.
+name: Android build
+
+on:
+  push:
+    tags:
+      - "android-build-*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-build
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check the Expo token is set
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::Add the EXPO_TOKEN repository secret first."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+
+      - name: Install the Android NDK used by Expo SDK 57
+        run: |
+          set +o pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.1.12297006" > /dev/null
+          test -d "$ANDROID_HOME/ndk/27.1.12297006"
+
+      - name: Install project packages
+        run: npm ci
+
+      - name: Build the APK
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          GRADLE_OPTS: -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"
+        run: |
+          npx --yes eas-cli@28.3.1 build --local --platform android \
+            --profile landing-preview --non-interactive \
+            --output "$GITHUB_WORKSPACE/aasai-talk.apk"
+
+      - name: Show version, checksum and signing certificate
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/aapt2" dump badging aasai-talk.apk | head -1
+          sha256sum aasai-talk.apk
+          "$tools/apksigner" verify --print-certs aasai-talk.apk | grep -i "SHA-256 digest"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aasai-talk-apk
+          path: aasai-talk.apk
+          if-no-files-found: error
+          retention-days: 14
